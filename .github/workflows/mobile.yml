@@ -100,6 +100,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default also asks for the legacy `tools` package,
+          # which current SDK repositories no longer carry, so sdkmanager
+          # exits with "Failed to find package 'tools'".
+          packages: platform-tools
 
       - name: Install pinned Android SDK and NDK
         run: |
