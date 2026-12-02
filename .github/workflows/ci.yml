@@ -120,6 +120,67 @@ jobs:
       - name: cargo clippy (xboard-desktop)
         run: cargo clippy -p xboard-desktop --all-targets -- -D warnings
 
+  # ---------- Desktop compile check on Windows and macOS ----------
+  # Same clippy gate as the Linux job, on the two platforms whose cfg'd code
+  # (Windows service install, macOS helper/ACL) Linux never compiles. The
+  # frontend is type-checked by the Linux job, so a placeholder dist is
+  # enough here; tauri-build only needs the directory and sidecars on disk.
+  desktop-native:
+    name: Desktop compile (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-apple-darwin
+            os: macos-15
+    env:
+      TARGET_TRIPLE: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          shared-key: ci-desktop-${{ matrix.target }}
+
+      - name: Fetch pinned mihomo sidecar
+        shell: bash
+        run: bash ci/scripts/install-mihomo-sidecar.sh "$(cat ci/mihomo-version.txt)"
+
+      - name: Build xboard-svc + fetch wintun.dll
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+          WINTUN_VERSION: ${{ vars.WINTUN_VERSION || '0.14.1' }}
+        run: bash ci/scripts/install-svc-sidecar.sh
+
+      - name: Build macOS helper and pin pre-signed sidecars
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash ci/scripts/install-helper-sidecar.sh
+          python3 ci/scripts/presign-macos-sidecars.py "$TARGET_TRIPLE"
+
+      - name: Placeholder frontend output
+        shell: bash
+        run: mkdir -p desktop/dist && printf '<!doctype html>\n' > desktop/dist/index.html
+
+      - name: cargo clippy (xboard-desktop)
+        shell: bash
+        run: cargo clippy --locked -p xboard-desktop --target "$TARGET_TRIPLE" --all-targets -- -D warnings
+
   # ---------- Android (lint + detekt + assembleDebug smoke) ----------
   android:
     name: Android (Gradle)

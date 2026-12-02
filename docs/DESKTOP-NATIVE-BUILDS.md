@@ -1,6 +1,6 @@
 # macOS / Linux 构建与验证
 
-`Build Desktop Artifacts` 工作流可手动运行，也可由专用 `codex/tun-native-build` 分支的 push 触发。它只上传 GitHub Actions Artifacts，权限为 `contents: read`，不创建或发布 Release，不需要 updater 私钥。`SUFE_DEPLOYMENT_JSON` 仅在需要定制机场部署配置时使用现有仓库 secret。
+`Build Desktop Artifacts` 工作流可手动运行，也会在推送到 `main` 时自动触发（2026-12 之前是 `codex/tun-native-build` 分支）。它只上传 GitHub Actions Artifacts，权限为 `contents: read`，不创建或发布 Release，不需要 updater 私钥。`SUFE_DEPLOYMENT_JSON` 仅在需要定制机场部署配置时使用现有仓库 secret。
 
 | 目标 | 原生 runner | 产物 |
 | --- | --- | --- |
