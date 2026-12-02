@@ -16,6 +16,7 @@ import { isDesktop, isPreview } from '@/platform';
 import { bytes } from '@/utils/format';
 import { formatError } from '@/utils/error';
 import { offerUpdate } from '@/utils/updater';
+import { api } from '@/api';
 const auth=useAuthStore(), conn=useConnectionStore(), theme=useThemeStore(), features=useFeaturesStore(), plans=usePlanStore();
 const route=useRoute(), router=useRouter(), dialog=useDialog(), message=useMessage();
 const mobileOpen=ref(false);
@@ -79,7 +80,8 @@ function scheduleUpdateCheck(){
     void offerUpdate({dialog,message,silent:true,describe:e=>formatError(e,t),disconnect:async()=>{if(conn.isConnected||conn.isBusy)await conn.disconnect();}});
   },8000);
 }
-onMounted(()=>{ void conn.hydrate().catch(()=>undefined); void features.ensure(); void plans.ensure(); timer=window.setInterval(()=>void features.ensure(true),60000); scheduleUpdateCheck(); });
+const appVersion=ref('');
+onMounted(()=>{ void api.appVersion().then(v=>{appVersion.value=v;}).catch(()=>undefined); void conn.hydrate().catch(()=>undefined); void features.ensure(); void plans.ensure(); timer=window.setInterval(()=>void features.ensure(true),60000); scheduleUpdateCheck(); });
 onUnmounted(()=>{clearInterval(timer);clearInterval(refreshTimer);clearTimeout(updateTimer);support.stop();});
 async function signOut(){
   try { if(conn.isConnected||conn.isBusy) await conn.disconnect(); await auth.logout(); await router.replace('/login'); }
@@ -108,7 +110,7 @@ function logout(){dialog.warning({title:'退出当前账户',content:'退出后�
       <div v-if="background.nodesChanged&&conn.isConnected" class="nodes-notice" role="status"><AppIcon name="refresh" :size="14" /><span>订阅的线路列表有更新，重新连接后即可使用最新线路。</span><button class="text-button" :disabled="reconnecting" @click="reconnectForNodes">{{reconnecting?'正在重新连接…':'立即重新连接'}}</button><button class="text-button muted" @click="background.nodesChanged=false">稍后</button></div>
       <RouterLink v-if="features.enabled('chatwoot')&&support.unread&&route.path!=='/support'" to="/support" class="support-notice"><AppIcon name="chat" :size="18"/><span>客服有 {{support.unread}} 条新消息<small>{{support.latestNotice||'点击查看会话'}}</small></span><AppIcon name="chevron" :size="15"/></RouterLink>
       <main id="main-content" class="workspace-content"><RouterView /></main>
-      <footer class="workspace-footer"><span><i class="status-dot" /> Sufe · 让连接，自由一点</span><span>Powered by mihomo <i>·</i> v0.1.0</span></footer>
+      <footer class="workspace-footer"><span><i class="status-dot" /> Sufe · 让连接，自由一点</span><span>Powered by mihomo<template v-if="appVersion"> <i>·</i> v{{appVersion}}</template></span></footer>
     </div>
   </div>
 </template>

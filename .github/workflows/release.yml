@@ -141,6 +141,24 @@ jobs:
       # the ed25519 key, and uploads bundles + .sig sidecars to a draft
       # GitHub Release. NO codesigning / notarization on this free flavour
       # — TAURI_SIGNING_PRIVATE_KEY is the only required secret.
+      # Release notes live in docs/release-notes/<tag>.md so they are
+      # reviewed with the code; a tag without one gets a placeholder.
+      - name: Read release notes
+        id: notes
+        shell: bash
+        run: |
+          file="docs/release-notes/${GITHUB_REF_NAME}.md"
+          {
+            echo 'body<<SUFE_RELEASE_NOTES_EOF'
+            if [[ -f "$file" ]]; then
+              cat "$file"
+              echo
+            else
+              printf '## Sufe %s\n\n<!-- Update notes here before publishing the draft. -->\n' "$GITHUB_REF_NAME"
+            fi
+            echo 'SUFE_RELEASE_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build & upload bundles
         uses: tauri-apps/tauri-action@v0
         env:
@@ -150,16 +168,8 @@ jobs:
         with:
           projectPath: desktop
           tagName: ${{ github.ref_name }}
-          releaseName: 'Xboard ${{ github.ref_name }}'
-          releaseBody: |
-            ## Xboard ${{ github.ref_name }}
-
-            Download the asset matching your platform below.
-
-            Review platform signing, notarization and VPN compatibility before publishing.
-            Updater signatures verify updates; they do not replace operating-system code signing.
-
-            <!-- Update notes here before publishing the draft. -->
+          releaseName: 'Sufe ${{ github.ref_name }}'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
