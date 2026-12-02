@@ -89,7 +89,7 @@ pub async fn helper_status(_state: State<'_, AppState>) -> CommandResult<HelperS
             supported: true,
             installed,
             reachable,
-            helper_path: Some(format!(r"\\.\pipe\xboard-client-svc")),
+            helper_path: Some(r"\\.\pipe\xboard-client-svc".to_string()),
             plist_path: Some(crate::svc_install::SVC_NAME.to_string()),
         })
     }

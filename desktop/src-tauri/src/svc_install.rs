@@ -119,7 +119,7 @@ fn run_elevated(exe: &Path, verb: &str) -> Result<(), LauncherError> {
     sei.lpVerb = runas_w.as_ptr();
     sei.lpFile = exe_w.as_ptr();
     sei.lpParameters = args_w.as_ptr();
-    sei.nShow = SW_HIDE as i32;
+    sei.nShow = SW_HIDE;
 
     let ok = unsafe { ShellExecuteExW(&mut sei) };
     if ok == 0 {

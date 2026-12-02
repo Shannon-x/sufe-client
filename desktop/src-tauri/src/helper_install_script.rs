@@ -1,5 +1,8 @@
 //! Pure shell generation shared with host-independent regression tests.
 use std::path::Path;
+// Shared with the helper, which also calls `verify_listing` on macOS. The
+// desktop side only embeds the policy script, so the function is unused here.
+#[allow(dead_code)]
 #[path = "../../../helper/src/acl_policy.rs"]
 mod acl_policy;
 
