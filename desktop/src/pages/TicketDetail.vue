@@ -27,7 +27,7 @@ import { formatError } from "@/utils/error";
 
 const props = defineProps<{ id: number }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const message = useMessage();
 
@@ -136,7 +136,7 @@ async function onClose() {
 
 function fmtDate(unix: number | null | undefined): string {
   if (!unix) return "";
-  return new Date(unix * 1000).toLocaleString();
+  return new Date(unix * 1000).toLocaleString(locale.value);
 }
 
 // Same XSS-safe HTML→text scrub used in Notices/Plans. Staff replies
@@ -180,7 +180,7 @@ function plain(html: string): string {
     <div class="td-content">
       <div class="container">
         <NAlert v-if="loadError" type="warning" :show-icon="false"
-          >{{ loadError }}<NButton text @click="load">重新加载</NButton></NAlert
+          >{{ loadError }}<NButton text @click="load">{{ $t('ui.plans.reload') }}</NButton></NAlert
         >
         <NSkeleton v-if="loading && !ticket" text :repeat="6" />
 
@@ -282,7 +282,7 @@ function plain(html: string): string {
 
 <style scoped>
 .td-shell {
-  color: #242539;
+  color: var(--text);
 }
 .td-header {
   display: flex;
@@ -293,8 +293,8 @@ function plain(html: string): string {
 }
 .td-content {
   padding: 26px;
-  background: #fff;
-  border: 1px solid #eeebf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 24px;
 }
 .container {
@@ -304,7 +304,7 @@ function plain(html: string): string {
 }
 .meta-card {
   border-radius: 16px;
-  background: #faf8ff;
+  background: var(--surface-soft);
 }
 .subject {
   font-size: 16px;
@@ -336,16 +336,16 @@ function plain(html: string): string {
 }
 .bubble {
   max-width: 78%;
-  background: #f4effa;
-  color: #80708f;
+  background: var(--surface-soft);
+  color: var(--text);
   border-radius: 3px 16px 16px 16px;
   padding: 13px 17px;
   font-size: 13px;
   line-height: 1.55;
 }
 .bubble.mine {
-  background: #8271d9;
-  color: #fff;
+  background: var(--primary);
+  color: var(--on-primary, white);
   border-radius: 16px 3px 16px 16px;
 }
 .bubble-body {
@@ -362,7 +362,7 @@ function plain(html: string): string {
 }
 .reply-card {
   border-radius: 16px;
-  background: #fcfbfe;
+  background: var(--surface-soft);
 }
 .reply-actions {
   margin-top: 10px;

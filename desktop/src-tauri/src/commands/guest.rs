@@ -38,16 +38,17 @@ pub fn client_config_snapshot() -> ClientConfig {
     if let Some(current) = CLIENT_CONFIG.read().as_ref() {
         return current.snapshot();
     }
-    let mut flags = xboard_core::api::deployment::FeatureFlags::default();
-    flags.purchase = false;
-    flags.gift_card = false;
-    flags.invite = false;
-    flags.tickets = false;
-    flags.notice = false;
-    flags.custom_rules = false;
     ClientConfig {
         brand_name: "SUFE".into(),
-        features: flags,
+        features: xboard_core::api::deployment::FeatureFlags {
+            purchase: false,
+            gift_card: false,
+            invite: false,
+            tickets: false,
+            notice: false,
+            custom_rules: false,
+            ..Default::default()
+        },
         chatwoot_base_url: None,
         chatwoot_inbox_identifier: None,
         config_source: "unavailable".into(),

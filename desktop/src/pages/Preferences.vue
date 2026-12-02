@@ -6,6 +6,8 @@ import {
   isPermissionGranted,
   requestPermission,
 } from "@tauri-apps/plugin-notification";
+import NetworkSettingsPanel from "@/components/NetworkSettings.vue";
+import LocaleSelect from "@/components/LocaleSelect.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useThemeStore } from "@/stores/theme";
 import { useConnectionStore } from "@/stores/connection";
@@ -37,7 +39,7 @@ const theme = useThemeStore(),
   background = useBackgroundStore(),
   message = useMessage(),
   dialog = useDialog(),
-  { t } = useI18n();
+  { t, locale } = useI18n();
 const autoConnect = ref(
     localStorage.getItem("xboard.autoConnectOnStart") === "1",
   ),
@@ -57,35 +59,35 @@ const autoConnect = ref(
   hotkeyBusy = ref(false),
   error = ref("");
 const isMac = /Mac/i.test(navigator.userAgent);
-const hotkeyActions: { action: HotkeyAction; title: string; description: string }[] = [
+const hotkeyActions = computed<{ action: HotkeyAction; title: string; description: string }[]>(() => [
   {
     action: "toggle_connection",
-    title: "连接 / 断开",
-    description: "不用打开窗口，一键开关连接",
+    title: t('ui.preferences.toggleConnection'),
+    description: t('ui.preferences.toggleConnectionHelp'),
   },
   {
     action: "toggle_window",
-    title: "显示 / 隐藏主窗口",
-    description: "随时呼出或收起 Sufe",
+    title: t('ui.preferences.toggleWindow'),
+    description: t('ui.preferences.toggleWindowHelp'),
   },
-];
+]);
 const hotkeyRows = computed(() =>
-  hotkeyActions.map((row) => {
+  hotkeyActions.value.map((row) => {
     const binding = hotkeys.value.find((b) => b.action === row.action);
     return {
       ...row,
       bound: !!binding?.accelerator,
       inactive: !!binding?.accelerator && !binding.active,
       label: binding?.accelerator
-        ? formatAccelerator(binding.accelerator, isMac)
-        : "点击设置",
+        ? formatAccelerator(binding.accelerator, isMac, locale.value)
+        : t('ui.preferences.recordShortcut'),
     };
   }),
 );
 const lastRefresh = computed(() =>
   background.lastSubscriptionRefresh
-    ? "，上次同步于 " +
-      new Date(background.lastSubscriptionRefresh).toLocaleTimeString("zh-CN", {
+    ? t('ui.preferences.lastSync') +
+      new Date(background.lastSubscriptionRefresh).toLocaleTimeString(locale.value, {
         hour: "2-digit",
         minute: "2-digit",
       })
@@ -112,7 +114,7 @@ async function load() {
   if (result[5].status === "fulfilled") launch.value = result[5].value;
   if (result[6].status === "fulfilled") hotkeys.value = result[6].value;
   if (result.some((r) => r.status === "rejected"))
-    error.value = "部分状态暂时无法读取，请刷新或查看运行日志。";
+    error.value = t('ui.preferences.stateUnavailable');
   if (isDesktop)
     try {
       notifications.value = await isPermissionGranted();
@@ -124,9 +126,9 @@ function saveAuto(value: boolean) {
     localStorage.setItem("xboard.autoConnectOnStart", value ? "1" : "0");
     if (value) localStorage.removeItem("xboard.manualDisconnect");
     autoConnect.value = value;
-    message.success("启动偏好已保存");
+    message.success(t('ui.preferences.launchSaved'));
   } catch {
-    message.error("偏好保存失败，请重试");
+    message.error(t('ui.preferences.saveFailed'));
   }
 }
 async function changeAutostart(value: boolean) {
@@ -134,7 +136,7 @@ async function changeAutostart(value: boolean) {
   launchBusy.value = true;
   try {
     launch.value = await api.setAutostart(value);
-    message.success(value ? "已设置开机自启" : "已取消开机自启");
+    message.success(value ? t('ui.preferences.autostartOn') : t('ui.preferences.autostartOff'));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -158,7 +160,7 @@ async function saveHotkey(action: HotkeyAction, accelerator: string | null) {
   try {
     hotkeys.value = await api.setHotkey(action, accelerator);
     recording.value = null;
-    message.success(accelerator ? "快捷键已保存" : "快捷键已清除");
+    message.success(accelerator ? t('ui.preferences.shortcutSaved') : t('ui.preferences.shortcutCleared'));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -179,7 +181,7 @@ function onHotkeyKeydown(event: KeyboardEvent) {
   const accelerator = acceleratorFromEvent(event);
   if (!accelerator) return;
   if (!hasStrongModifier(accelerator)) {
-    message.warning("快捷键需要包含 Ctrl、Alt 或 Cmd/Win 键");
+    message.warning(t('ui.preferences.modifierRequired'));
     return;
   }
   void saveHotkey(action, accelerator);
@@ -192,7 +194,7 @@ async function changeMode(mode: TunnelMode) {
   loading.value = true;
   try {
     await conn.setMode(mode);
-    message.success("连接模式已更新");
+    message.success(t('ui.preferences.modeUpdated'));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -214,15 +216,15 @@ async function changeGuard(value: boolean) {
 }
 async function enableNotifications() {
   if (!isDesktop) {
-    message.info("请在桌面客户端中设置通知");
+    message.info(t('ui.preferences.desktopNotifications'));
     return;
   }
   try {
     notifications.value = (await requestPermission()) === "granted";
     message.info(
       notifications.value
-        ? "已允许通知，新客服消息会及时提醒你"
-        : "通知未启用，你仍可在应用内查看消息",
+        ? t('ui.preferences.notificationsEnabled')
+        : t('ui.preferences.notificationsOff'),
     );
   } catch (e) {
     message.error(formatError(e, t));
@@ -235,7 +237,7 @@ async function serviceAction(remove = false) {
     if (remove) await api.helperUninstall();
     else await api.helperInstall();
     await load();
-    message.success(remove ? "辅助服务已卸载" : "辅助服务已准备就绪");
+    message.success(remove ? t('ui.preferences.helperRemoved') : t('ui.preferences.helperReady'));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -271,11 +273,11 @@ onUnmounted(() =>
   <div>
     <div class="page-heading">
       <div>
-        <h1>把 Sufe 调成你喜欢的样子</h1>
-        <p>简单设置，让每一次连接更顺手。</p>
+        <h1>{{ $t('ui.preferences.settings') }}</h1>
+        <p>{{ $t('ui.preferences.settingsDescription') }}</p>
       </div>
       <button class="button" :disabled="loading" @click="load">
-        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />刷新状态
+        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />{{ $t('ui.preferences.refreshStatus') }}
       </button>
     </div>
     <div v-if="error" class="error-note">{{ error }}</div>
@@ -283,46 +285,50 @@ onUnmounted(() =>
       <div class="settings-main">
         <section class="panel">
           <h2 class="settings-title">
-            <AppIcon name="sun" :size="18" />外观与启动
+            <AppIcon name="sun" :size="18" />{{ $t('ui.preferences.appearanceStartup') }}
           </h2>
           <div class="setting-row">
+            <strong>{{ $t('ui.preferences.language') }}</strong>
+            <LocaleSelect />
+          </div>
+          <div class="setting-row">
             <div>
-              <strong>界面主题</strong>
-              <p>为白天和夜晚，选择舒适的色彩</p>
+              <strong>{{ $t('ui.preferences.theme') }}</strong>
+              <p>{{ $t('ui.preferences.themeDescription') }}</p>
             </div>
             <div class="segmented">
               <button
                 :class="{ active: !theme.dark }"
                 @click="theme.dark = false"
               >
-                <AppIcon name="sun" :size="14" />浅色</button
+                <AppIcon name="sun" :size="14" />{{ $t('ui.preferences.light') }}</button
               ><button
                 :class="{ active: theme.dark }"
                 @click="theme.dark = true"
               >
-                <AppIcon name="moon" :size="14" />深色
+                <AppIcon name="moon" :size="14" />{{ $t('ui.preferences.dark') }}
               </button>
             </div>
           </div>
           <div class="setting-row">
             <div>
-              <strong>启动时自动连接</strong>
-              <p>打开应用后，在订阅有效时自动连接；手动断开后暂停</p>
+              <strong>{{ $t('ui.preferences.autoConnect') }}</strong>
+              <p>{{ $t('ui.preferences.autoConnectHelp') }}</p>
             </div>
             <NSwitch
               :value="autoConnect"
-              aria-label="启动时自动连接"
+              :aria-label="$t('ui.preferences.autoConnect')"
               @update:value="saveAuto"
             />
           </div>
           <div class="setting-row">
             <div>
-              <strong>开机自启</strong>
+              <strong>{{ $t('ui.preferences.launchAtLogin') }}</strong>
               <p>
                 {{
                   launch && !launch.supported
-                    ? "当前系统环境不支持由应用设置开机自启"
-                    : "登录系统后自动启动 Sufe"
+                    ? $t('ui.preferences.launchUnsupported')
+                    : $t('ui.preferences.launchHelp')
                 }}
               </p>
             </div>
@@ -330,47 +336,47 @@ onUnmounted(() =>
               :value="!!launch?.autostart"
               :disabled="launchBusy || !launch?.supported"
               :aria-disabled="launchBusy || !launch?.supported"
-              aria-label="开机自启"
+              :aria-label="$t('ui.preferences.launchAtLogin')"
               @update:value="changeAutostart"
             />
           </div>
           <div class="setting-row">
             <div>
-              <strong>静默启动</strong>
-              <p>开机自启时只留在系统托盘，不弹出主窗口</p>
+              <strong>{{ $t('ui.preferences.silentStart') }}</strong>
+              <p>{{ $t('ui.preferences.silentStartHelp') }}</p>
             </div>
             <NSwitch
               :value="!!launch?.silent_start"
               :disabled="launchBusy || !launch?.autostart"
               :aria-disabled="launchBusy || !launch?.autostart"
-              aria-label="静默启动"
+              :aria-label="$t('ui.preferences.silentStart')"
               @update:value="changeSilentStart"
             />
           </div>
           <div class="setting-row">
             <div>
-              <strong>客服消息通知</strong>
-              <p>应用内始终展示未读消息，系统通知需授权</p>
+              <strong>{{ $t('ui.preferences.supportNotifications') }}</strong>
+              <p>{{ $t('ui.preferences.supportNotificationsHelp') }}</p>
             </div>
             <span v-if="notifications" class="badge enabled"
-              ><AppIcon name="check" :size="12" />已允许</span
+              ><AppIcon name="check" :size="12" />{{ $t('ui.preferences.allowed') }}</span
             ><button v-else class="button small" @click="enableNotifications">
-              开启通知
+              {{ $t('ui.preferences.enableNotifications') }}
             </button>
           </div>
         </section>
         <section class="panel">
           <h2 class="settings-title">
-            <AppIcon name="shield" :size="18" />网络连接
+            <AppIcon name="shield" :size="18" />{{ $t('ui.preferences.network') }}
           </h2>
           <div class="setting-row">
             <div>
-              <strong>连接模式</strong>
+              <strong>{{ $t('ui.preferences.connectionMode') }}</strong>
               <p>
                 {{
                   health?.tun_supported
-                    ? "默认使用 TUN 接管系统网络；首次连接请允许系统授权"
-                    : "正在检查 TUN 支持状态，请刷新后重试"
+                    ? $t('ui.preferences.tunHelp')
+                    : $t('ui.preferences.checkingTun')
                 }}
               </p>
             </div>
@@ -378,42 +384,42 @@ onUnmounted(() =>
               :value="conn.mode"
               class="field mode-select"
               :disabled="loading || conn.isBusy"
-              aria-label="连接模式"
+              :aria-label="$t('ui.preferences.connectionMode')"
               @change="
                 changeMode(
                   ($event.target as HTMLSelectElement).value as TunnelMode,
                 )
               "
             >
-              <option value="system_proxy">系统代理</option>
-              <option v-if="health?.tun_supported" value="tun">TUN 模式</option>
+              <option value="system_proxy">{{ $t('ui.preferences.systemProxy') }}</option>
+              <option v-if="health?.tun_supported" value="tun">{{ $t('ui.preferences.tun') }}</option>
             </select>
           </div>
           <div class="setting-row">
             <div>
-              <strong>系统代理守卫</strong>
-              <p>连接期间定时检查并恢复系统代理设置</p>
+              <strong>{{ $t('ui.preferences.proxyGuard') }}</strong>
+              <p>{{ $t('ui.preferences.proxyGuardHelp') }}</p>
             </div>
             <NSwitch
               :value="guard"
               :disabled="loading"
-              aria-label="系统代理守卫"
+              :aria-label="$t('ui.preferences.proxyGuard')"
               @update:value="changeGuard"
             />
           </div>
           <div v-if="helper?.supported" class="setting-row helper-row">
             <div>
               <strong
-                >TUN 辅助服务
+                >{{ $t('ui.preferences.tunService') }}
                 <span class="inline-status" :class="{ ok: helper.reachable }">{{
                   helper.reachable
-                    ? "运行正常"
+                    ? $t('ui.preferences.serviceRunning')
                     : helper.installed
-                      ? "需要修复"
-                      : "尚未安装"
+                      ? $t('ui.preferences.repairNeeded')
+                      : $t('ui.preferences.notInstalled')
                 }}</span></strong
               >
-              <p>安装时需要系统管理员权限</p>
+              <p>{{ $t('ui.preferences.adminRequired') }}</p>
             </div>
             <div class="helper-actions">
               <button
@@ -423,10 +429,10 @@ onUnmounted(() =>
               >
                 {{
                   serviceBusy
-                    ? "处理中…"
+                    ? $t('ui.account.processing')
                     : helper.installed
-                      ? "修复服务"
-                      : "安装服务"
+                      ? $t('ui.preferences.repairService')
+                      : $t('ui.preferences.installService')
                 }}</button
               ><button
                 v-if="helper.installed"
@@ -434,29 +440,30 @@ onUnmounted(() =>
                 :disabled="serviceBusy || conn.isConnected"
                 @click="serviceAction(true)"
               >
-                卸载
+                {{ $t('ui.preferences.uninstall') }}
               </button>
             </div>
           </div>
           <div class="info-note">
-            切换连接模式会重新建立连接，正在进行的下载可能暂时中断。
+            {{ $t('ui.preferences.modeWarning') }}
           </div>
         </section>
+        <NetworkSettingsPanel />
         <section class="panel">
           <h2 class="settings-title">
-            <AppIcon name="refresh" :size="18" />订阅与更新
+            <AppIcon name="refresh" :size="18" />{{ $t('ui.preferences.subscriptionUpdates') }}
           </h2>
           <div class="setting-row">
             <div>
-              <strong>订阅自动更新</strong>
+              <strong>{{ $t('ui.preferences.refreshInterval') }}</strong>
               <p>
-                定时同步套餐与线路列表，不会打断正在使用的连接{{ lastRefresh }}
+                {{ $t('ui.preferences.refreshHelp') }}{{ lastRefresh }}
               </p>
             </div>
             <select
               :value="background.subscriptionRefreshMinutes"
               class="field mode-select"
-              aria-label="订阅自动更新"
+              :aria-label="$t('ui.preferences.refreshInterval')"
               @change="
                 background.setSubscriptionRefreshMinutes(
                   Number(($event.target as HTMLSelectElement).value),
@@ -468,25 +475,25 @@ onUnmounted(() =>
                 :key="choice.minutes"
                 :value="choice.minutes"
               >
-                {{ choice.label }}
+                {{ $t(choice.label) }}
               </option>
             </select>
           </div>
           <div class="setting-row">
             <div>
-              <strong>启动时自动检查更新</strong>
-              <p>发现新版本时提示你，是否安装由你决定</p>
+              <strong>{{ $t('ui.preferences.autoUpdateCheck') }}</strong>
+              <p>{{ $t('ui.preferences.autoUpdateHelp') }}</p>
             </div>
             <NSwitch
               :value="background.autoCheckUpdate"
-              aria-label="启动时自动检查更新"
+              :aria-label="$t('ui.preferences.autoUpdateCheck')"
               @update:value="background.setAutoCheckUpdate"
             />
           </div>
         </section>
         <section v-if="hotkeys.length" class="panel">
           <h2 class="settings-title">
-            <AppIcon name="lightning" :size="18" />全局快捷键
+            <AppIcon name="lightning" :size="18" />{{ $t('ui.preferences.hotkeys') }}
           </h2>
           <div v-for="row in hotkeyRows" :key="row.action" class="setting-row">
             <div>
@@ -495,8 +502,8 @@ onUnmounted(() =>
                 <span
                   v-if="row.inactive"
                   class="inline-status"
-                  title="这个组合键已被其他应用占用，本次启动未能注册"
-                  >未生效</span
+                  :title="$t('ui.preferences.shortcutUnavailable')"
+                  >{{ $t('ui.preferences.inactive') }}</span
                 ></strong
               >
               <p>{{ row.description }}</p>
@@ -506,49 +513,48 @@ onUnmounted(() =>
                 class="button small hotkey-button"
                 :class="{ recording: recording === row.action }"
                 :disabled="hotkeyBusy"
-                :aria-label="row.title + ' 快捷键'"
+                :aria-label="row.title + $t('ui.preferences.shortcutSuffix')"
                 @click="recording = row.action"
                 @blur="stopRecording(row.action)"
               >
-                {{ recording === row.action ? "请按下组合键…" : row.label }}</button
+                {{ recording === row.action ? $t('ui.preferences.pressKeys') : row.label }}</button
               ><button
                 v-if="row.bound"
                 class="text-button"
                 :disabled="hotkeyBusy"
-                :aria-label="'清除 ' + row.title + ' 快捷键'"
+                :aria-label="$t('ui.preferences.clearPrefix') + row.title + $t('ui.preferences.shortcutSuffix')"
                 @click="saveHotkey(row.action, null)"
               >
-                清除
+                {{ $t('ui.preferences.clearBinding') }}
               </button>
             </div>
           </div>
           <div class="info-note">
-            窗口隐藏时也能使用。组合键需包含 Ctrl、Alt 或 Cmd/Win 键，录入时按
-            Esc 取消。部分 Linux 桌面（Wayland）不支持全局快捷键。
+            {{ $t('ui.preferences.hotkeyHelp') }}
           </div>
         </section>
         <section class="panel">
           <h2 class="settings-title">
-            <AppIcon name="info" :size="18" />关于客户端
+            <AppIcon name="info" :size="18" />{{ $t('ui.preferences.about') }}
           </h2>
           <div class="setting-row">
             <div>
               <strong>Sufe {{ appVersion || "—" }}</strong>
-              <p>专属机场客户端 · 让连接，自由一点</p>
+              <p>{{ $t('ui.preferences.clientDescription') }}</p>
             </div>
             <button class="button small" :disabled="updateBusy" @click="update">
-              {{ updateBusy ? "检查中…" : "检查更新" }}
+              {{ updateBusy ? $t('ui.preferences.checking') : $t('ui.preferences.checkUpdates') }}
             </button>
           </div>
           <div class="setting-row">
             <div>
-              <strong>mihomo 内核</strong>
+              <strong>{{ $t('ui.preferences.kernel') }}</strong>
               <p class="kernel-version">
-                {{ kernelVersion || "暂未读取版本" }}
+                {{ features.config?.transport_mode === 'preview' ? $t('ui.preferences.previewKernel') : kernelVersion || $t('ui.preferences.versionUnknown') }}
               </p>
             </div>
             <span class="badge" :class="{ enabled: health?.mihomo_present }">{{
-              health?.mihomo_present ? "内核已就绪" : "待检查"
+              health?.mihomo_present ? $t('ui.preferences.kernelReady') : $t('ui.preferences.unchecked')
             }}</span>
           </div>
         </section>
@@ -558,42 +564,44 @@ onUnmounted(() =>
           <span class="security-icon"
             ><AppIcon name="shield" :size="31"
           /></span>
-          <h2>为稳定连接，多想一步</h2>
+          <h2>{{ $t('ui.preferences.clientDetails') }}</h2>
           <p>
-            你的账号凭据通过系统安全存储保护。服务端配置会自动同步到客户端。
+            {{ $t('ui.preferences.clientDetailsHelp') }}
           </p>
           <div class="diagnostic-row">
-            <span>请求通道</span
+            <span>{{ $t('ui.preferences.channel') }}</span
             ><strong>{{
               features.config?.transport_mode === "stealth"
-                ? "Stealth 加密"
+                ? $t('ui.preferences.stealth')
                 : features.config?.transport_mode === "preview"
-                  ? "界面预览"
+                  ? $t('ui.preferences.preview')
                   : "HTTPS"
             }}</strong>
           </div>
           <div class="diagnostic-row">
-            <span>配置来源</span
+            <span>{{ $t('ui.preferences.configSource') }}</span
             ><strong>{{
-              features.config?.config_source === "built_in"
-                ? "内置配置"
+              features.config?.transport_mode === "preview"
+                ? $t('ui.preferences.preview')
+                : features.config?.config_source === "built_in"
+                ? $t('ui.preferences.builtIn')
                 : features.config?.config_source === "unavailable"
-                  ? "尚未就绪"
-                  : features.config?.config_source || "内置配置"
+                  ? $t('ui.preferences.notReady')
+                  : features.config?.config_source || $t('ui.preferences.builtIn')
             }}</strong>
           </div>
           <RouterLink to="/logs" class="text-button"
-            >查看运行日志<AppIcon name="arrow" :size="14"
+            >{{ $t('ui.preferences.viewLogs') }}<AppIcon name="arrow" :size="14"
           /></RouterLink>
         </section>
         <section class="help-card">
           <AppIcon name="headphones" :size="22" />
-          <h3>需要一点帮助？</h3>
-          <p>遇到连接或账户问题，我们随时愿意帮忙。</p>
+          <h3>{{ $t('ui.preferences.helpTitle') }}</h3>
+          <p>{{ $t('ui.preferences.helpDescription') }}</p>
           <RouterLink
             :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
             class="text-button"
-            >联系支持<AppIcon name="arrow" :size="14"
+            >{{ $t('ui.preferences.contactSupport') }}<AppIcon name="arrow" :size="14"
           /></RouterLink>
         </section>
       </aside>

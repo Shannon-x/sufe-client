@@ -26,24 +26,29 @@ export function paymentState(
   return "pending";
 }
 
-export const periodNames: Record<string, string> = {
-  month_price: "月付",
-  quarter_price: "季付",
-  half_year_price: "半年付",
-  year_price: "年付",
-  two_year_price: "两年付",
-  three_year_price: "三年付",
-  onetime_price: "一次性",
-  reset_price: "流量重置",
-  monthly: "月付",
-  quarterly: "季付",
-  half_yearly: "半年付",
-  yearly: "年付",
-  two_yearly: "两年付",
-  three_yearly: "三年付",
-  onetime: "一次性",
-  reset: "流量重置",
+const periodKeys: Record<string, string> = {
+  month_price: "plans.period.month",
+  quarter_price: "plans.period.quarter",
+  half_year_price: "plans.period.halfYear",
+  year_price: "plans.period.year",
+  two_year_price: "plans.period.twoYear",
+  three_year_price: "plans.period.threeYear",
+  onetime_price: "plans.period.onetime",
+  reset_price: "plans.resetPrice",
+  monthly: "plans.period.month",
+  quarterly: "plans.period.quarter",
+  half_yearly: "plans.period.halfYear",
+  yearly: "plans.period.year",
+  two_yearly: "plans.period.twoYear",
+  three_yearly: "plans.period.threeYear",
+  onetime: "plans.period.onetime",
+  reset: "plans.resetPrice",
 };
+
+export function periodName(period: string | null | undefined, t: (key: string) => string): string {
+  const key = period && periodKeys[period];
+  return key ? t(key) : period || "";
+}
 
 export function money(cents: number): string {
   return (Number(cents || 0) / 100).toFixed(2);

@@ -22,7 +22,7 @@ import { api } from "@/api";
 import type { Ticket } from "@/types";
 import { formatError } from "@/utils/error";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const message = useMessage();
 
@@ -98,7 +98,7 @@ onMounted(load);
 
 function fmtDate(unix: number | null | undefined): string {
   if (!unix) return "—";
-  return new Date(unix * 1000).toLocaleString();
+  return new Date(unix * 1000).toLocaleString(locale.value);
 }
 
 // Maps to (label key, NTag type). status: 0=open / 1=closed.
@@ -179,9 +179,8 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
   <section class="tickets-shell">
     <div class="tickets-header">
       <div>
-        <span class="eyebrow">SUPPORT, WITH CARE</span>
-        <h2>你的问题，我们持续跟进。</h2>
-        <p>提交工单，保留每一次沟通与解决进度。</p>
+        <h1>{{ $t('ui.tickets.ticketTitle') }}</h1>
+        <p>{{ $t('ui.tickets.ticketDescription') }}</p>
       </div>
       <NSpace :size="6">
         <NButton size="small" type="primary" @click="openComposer">
@@ -277,7 +276,7 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 
 <style scoped>
 .tickets-shell {
-  color: #242539;
+  color: var(--text);
 }
 .tickets-header {
   display: flex;
@@ -289,19 +288,13 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 .tickets-content {
   padding: 26px;
   border-radius: 24px;
-  background: #fff;
-  border: 1px solid #eeebf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 .container {
   width: 100%;
 }
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  font-weight: 600;
-  color: #aaa7b9;
-}
-.tickets-header h2 {
+.tickets-header h1 {
   font-size: 27px;
   letter-spacing: -0.6px;
   font-weight: 650;
@@ -309,7 +302,7 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 }
 .tickets-header p {
   font-size: 13px;
-  color: #9390a4;
+  color: var(--muted);
   margin: 0;
 }
 .tickets-content :deep(.n-empty) {
@@ -317,8 +310,8 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 }
 .tickets-content :deep(.n-data-table-th) {
   font-size: 11px;
-  color: #a59aae;
-  background: #fcfafe;
+  color: var(--muted);
+  background: var(--surface-soft);
 }
 .tickets-content :deep(.n-data-table-td) {
   font-size: 12px;
@@ -332,7 +325,7 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
   .tickets-header {
     flex-wrap: wrap;
   }
-  .tickets-header h2 {
+  .tickets-header h1 {
     font-size: 23px;
   }
   .tickets-content {

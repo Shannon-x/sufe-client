@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
+const { t, locale } = useI18n();
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { NAlert, NButton, NInput, NSpin } from "naive-ui";
@@ -23,7 +25,7 @@ function keydown(event: KeyboardEvent) {
   }
 }
 function date(timestamp: number) {
-  return new Date(timestamp * 1000).toLocaleTimeString([], {
+  return new Date(timestamp * 1000).toLocaleTimeString(locale.value, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -33,7 +35,7 @@ async function openAttachment(url: string) {
     if (new URL(url).protocol !== "https:") throw new Error();
     await shellOpen(url);
   } catch {
-    attachmentError.value = "此附件暂时无法打开，请联系客户支持。";
+    attachmentError.value = t('ui.support.attachmentError');
   }
 }
 watch(
@@ -54,16 +56,15 @@ onBeforeUnmount(() => support.setViewing(false));
   <section class="support-page">
     <div class="support-intro">
       <div>
-        <span class="eyebrow">HERE TO HELP</span>
-        <h2>每一个问题，都有人在意。</h2>
-        <p>无论是连接、购买还是账户问题，我们都在这里。</p>
+        <h1>{{ $t('ui.support.supportTitle') }}</h1>
+        <p>{{ $t('ui.support.supportIntro') }}</p>
       </div>
       <NButton
         v-if="features.enabled('tickets')"
         secondary
         round
         @click="router.push({ name: 'tickets' })"
-        >我的工单 ↗</NButton
+        >{{ $t('ui.support.myTickets') }}</NButton
       >
     </div>
     <div class="support-layout">
@@ -72,14 +73,14 @@ onBeforeUnmount(() => support.setViewing(false));
           <div class="advisor-icon">
             <AppIcon name="headphones" :size="28" />
           </div>
-          <h3>客户支持</h3>
-          <p>专业解答，耐心陪伴</p>
+          <h3>{{ $t('ui.support.support') }}</h3>
+          <p>{{ $t('ui.support.supportAvailable') }}</p>
           <span class="availability">{{
-            support.enabled ? "留言后会尽快为你回复" : "通过工单获得帮助"
+            support.enabled ? $t('ui.support.replyHelp') : $t('ui.support.ticketHelp')
           }}</span>
         </div>
         <div v-if="support.enabled" class="conversations">
-          <label>会话记录</label
+          <label>{{ $t('ui.support.conversations') }}</label
           ><button
             v-for="conversation in support.conversations"
             :key="conversation.id"
@@ -88,9 +89,9 @@ onBeforeUnmount(() => support.setViewing(false));
             @click="support.select(conversation.id)"
           >
             <AppIcon name="chat" :size="17" /><span
-              >咨询 #{{ conversation.id
+              >{{ $t('ui.support.conversationPrefix') }}{{ conversation.id
               }}<small>{{
-                conversation.status === "resolved" ? "已解决" : "跟进中"
+                conversation.status === "resolved" ? $t('ui.support.resolved') : $t('ui.support.open')
               }}</small></span
             ><AppIcon name="chevron" :size="14" /></button
           ><NButton
@@ -99,13 +100,13 @@ onBeforeUnmount(() => support.setViewing(false));
             type="primary"
             :loading="support.loading"
             @click="support.begin"
-            >+ 发起咨询</NButton
+            >{{ $t('ui.support.newConversation') }}</NButton
           >
         </div>
         <div class="support-tips">
-          <label>沟通小贴士</label>
-          <p>描述遇到的问题、出现时间与错误提示，可以帮助我们更快解决。</p>
-          <p>请勿发送密码、验证码或支付凭证中的敏感信息。</p>
+          <label>{{ $t('ui.support.messageTips') }}</label>
+          <p>{{ $t('ui.support.messageTipsHelp') }}</p>
+          <p>{{ $t('ui.support.sensitiveInfo') }}</p>
         </div>
       </aside>
       <main class="chat-panel">
@@ -114,15 +115,15 @@ onBeforeUnmount(() => support.setViewing(false));
           <div>
             <strong>{{
               support.selected
-                ? `客户支持 · #${support.selected.id}`
-                : "与你保持连接"
+                ? $t('ui.support.supportConversation', { value: support.selected.id })
+                : $t('ui.support.stayConnected')
             }}</strong
             ><small>{{
               support.selected?.status === "resolved"
-                ? "这段会话已解决"
+                ? $t('ui.support.conversationResolved')
                 : support.enabled
-                  ? "消息将安全送达客服团队"
-                  : "在需要的时候，找到帮助"
+                  ? $t('ui.support.messageDelivery')
+                  : $t('ui.support.getHelp')
             }}</small>
           </div>
           <NButton
@@ -135,26 +136,26 @@ onBeforeUnmount(() => support.setViewing(false));
         </div>
         <div v-if="support.loading && !support.selected" class="chat-empty">
           <NSpin />
-          <p>正在连接客户支持…</p>
+          <p>{{ $t('ui.support.connectingSupport') }}</p>
         </div>
         <div v-else-if="!support.enabled" class="chat-empty">
           <div class="empty-illustration">
             <div class="bubble-shape">···</div>
             <div class="small-bubble">♡</div>
           </div>
-          <h3>帮助就在这里</h3>
+          <h3>{{ $t('ui.support.helpAvailable') }}</h3>
           <p>
-            当前尚未开启在线会话。你可以提交工单，<br />我们会在工单中跟进并回复你的问题。
+            {{ $t('ui.support.chatUnavailable') }}<br />{{ $t('ui.support.ticketFollowup') }}
           </p>
           <NButton
             v-if="features.enabled('tickets')"
             type="primary"
             round
             @click="router.push({ name: 'tickets' })"
-            >联系工单支持 <span class="space-arrow">→</span></NButton
+            >{{ $t('ui.support.contactTickets') }} <span class="space-arrow">→</span></NButton
           >
           <p v-else class="disabled-hint">
-            当前客服渠道暂未开放，请通过服务商官网联系支持。
+            {{ $t('ui.support.noSupportChannel') }}
           </p>
         </div>
         <div v-else-if="!support.selected" class="chat-empty">
@@ -162,26 +163,26 @@ onBeforeUnmount(() => support.setViewing(false));
             <div class="bubble-shape">···</div>
             <div class="small-bubble">♡</div>
           </div>
-          <h3>你好，需要帮忙吗？</h3>
+          <h3>{{ $t('ui.support.welcomeMessage') }}</h3>
           <p>
-            开始一段会话，告诉我们遇到的问题。<br />你的回复会保留在客户端，方便随时回来查看。
+            {{ $t('ui.support.startDescription') }}<br />{{ $t('ui.support.conversationHistory') }}
           </p>
           <NButton
             type="primary"
             round
             :loading="support.loading"
             @click="support.begin"
-            >开始咨询 <span class="space-arrow">→</span></NButton
+            >{{ $t('ui.support.startConversation') }} <span class="space-arrow">→</span></NButton
           >
         </div>
         <template v-else
           ><div ref="stream" class="message-stream">
-            <div class="conversation-start">这是与客户支持的会话开始</div>
+            <div class="conversation-start">{{ $t('ui.support.conversationStart') }}</div>
             <div
               v-if="!support.currentMessages.length"
               class="conversation-welcome"
             >
-              你好，欢迎联系客户支持。请描述你的问题，我们会尽快回复。
+              {{ $t('ui.support.supportGreeting') }}
             </div>
             <div
               v-for="message in support.currentMessages"
@@ -202,7 +203,7 @@ onBeforeUnmount(() => support.setViewing(false));
                 <span v-if="message.message_type === 1" class="sender-name">{{
                   message.sender?.available_name ||
                   message.sender?.name ||
-                  "客户支持"
+                  $t('ui.support.support')
                 }}</span>
                 <div class="message-bubble">
                   <p v-if="message.content">{{ message.content }}</p>
@@ -214,7 +215,7 @@ onBeforeUnmount(() => support.setViewing(false));
                     @click="openAttachment(file.data_url)"
                   >
                     <AppIcon name="arrow" :size="14" />{{
-                      file.fallback_title || "查看附件"
+                      file.fallback_title || $t('ui.support.viewAttachment')
                     }}
                   </button>
                 </div>
@@ -226,20 +227,20 @@ onBeforeUnmount(() => support.setViewing(false));
             <NInput
               v-model:value="draft"
               type="textarea"
-              placeholder="输入消息，我们会认真倾听…"
+              :placeholder="$t('ui.support.messagePlaceholder')"
               :autosize="{ minRows: 2, maxRows: 5 }"
               :disabled="support.sending"
               maxlength="4000"
               @keydown="keydown"
             />
             <div class="composer-actions">
-              <span>Enter 发送 · Shift + Enter 换行</span
+              <span>{{ $t('ui.support.keyboardSend') }}</span
               ><NButton
                 type="primary"
                 :loading="support.sending"
                 :disabled="!draft.trim()"
                 @click="send"
-                >发送 <AppIcon name="arrow" :size="15" style="margin-left: 8px"
+                >{{ $t('ui.support.send') }} <AppIcon name="arrow" :size="15" style="margin-left: 8px"
               /></NButton>
             </div></div
         ></template>
@@ -254,7 +255,7 @@ onBeforeUnmount(() => support.setViewing(false));
             text
             type="primary"
             @click="support.refresh"
-            >重新同步</NButton
+            >{{ $t('ui.support.resync') }}</NButton
           ></NAlert
         >
       </main>
@@ -263,7 +264,7 @@ onBeforeUnmount(() => support.setViewing(false));
 </template>
 <style scoped>
 .support-page {
-  color: #242539;
+  color: var(--text);
 }
 .support-intro {
   display: flex;
@@ -272,13 +273,7 @@ onBeforeUnmount(() => support.setViewing(false));
   gap: 20px;
   margin: 5px 0 28px;
 }
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  font-weight: 600;
-  color: #aaa7b9;
-}
-.support-intro h2 {
+.support-intro h1 {
   font-size: 27px;
   letter-spacing: -0.6px;
   font-weight: 650;
@@ -286,7 +281,7 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .support-intro p {
   font-size: 13px;
-  color: #9390a4;
+  color: var(--muted);
   margin: 0;
 }
 .support-layout {
@@ -296,8 +291,8 @@ onBeforeUnmount(() => support.setViewing(false));
   min-height: 570px;
 }
 .support-sidebar {
-  background: #fff;
-  border: 1px solid #ece9f3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 24px;
   overflow: hidden;
   padding: 28px 19px;
@@ -311,10 +306,10 @@ onBeforeUnmount(() => support.setViewing(false));
   width: 65px;
   height: 65px;
   border-radius: 22px;
-  background: linear-gradient(145deg, #eeebff, #e4dff7);
+  background: var(--lavender);
   display: grid;
   place-items: center;
-  color: #9786d3;
+  color: var(--primary);
   margin: 0 auto 15px;
 }
 .advisor h3 {
@@ -323,26 +318,26 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .advisor p {
   font-size: 11px;
-  color: #aaa1b4;
+  color: var(--muted);
   margin: 0;
 }
 .availability {
   display: inline-block;
   font-size: 10px;
-  color: #ad9cb8;
-  background: #f8f5fa;
+  color: var(--muted);
+  background: var(--surface-soft);
   border-radius: 6px;
   margin: 16px 0 26px;
   padding: 6px 9px;
 }
 .conversations {
-  border-top: 1px solid #f2eef6;
+  border-top: 1px solid var(--border);
   padding-top: 20px;
 }
 .conversations label,
 .support-tips label {
   font-size: 10px;
-  color: #bbb2c3;
+  color: var(--muted);
   display: block;
   margin: 0 8px 12px;
 }
@@ -356,12 +351,12 @@ onBeforeUnmount(() => support.setViewing(false));
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #a093b2;
+  color: var(--muted);
   cursor: pointer;
 }
 .conversations > button.active {
-  background: #f2edfc;
-  color: #8c75ce;
+  background: var(--lavender);
+  color: var(--primary);
 }
 .conversations > button span {
   flex: 1;
@@ -369,9 +364,9 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .conversations > button small {
   display: block;
-  font-size: 9px;
+  font-size: 11px;
   margin-top: 3px;
-  color: #b5a7c9;
+  color: var(--muted);
 }
 .conversations :deep(.n-button) {
   font-size: 11px;
@@ -384,13 +379,13 @@ onBeforeUnmount(() => support.setViewing(false));
 .support-tips p {
   font-size: 10px;
   line-height: 1.8;
-  color: #b5aabd;
+  color: var(--muted);
   margin: 10px 8px;
 }
 .chat-panel {
   border-radius: 24px;
-  background: #fff;
-  border: 1px solid #ece9f3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -400,7 +395,7 @@ onBeforeUnmount(() => support.setViewing(false));
   display: flex;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid #f3eff7;
+  border-bottom: 1px solid var(--border);
   padding: 21px 25px;
 }
 .agent-avatar {
@@ -409,8 +404,8 @@ onBeforeUnmount(() => support.setViewing(false));
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: #f0ecfc;
-  color: #a18ad8;
+  background: var(--lavender);
+  color: var(--primary);
 }
 .chat-header strong {
   display: block;
@@ -420,14 +415,14 @@ onBeforeUnmount(() => support.setViewing(false));
 .chat-header small {
   display: block;
   font-size: 10px;
-  color: #b4a8bd;
+  color: var(--muted);
   margin-top: 5px;
 }
 .chat-header > div:nth-child(2) {
   flex: 1;
 }
 .chat-header :deep(.n-button) {
-  color: #b5a8c0;
+  color: var(--muted);
 }
 .chat-empty {
   flex: 1;
@@ -447,9 +442,9 @@ onBeforeUnmount(() => support.setViewing(false));
 .bubble-shape {
   width: 88px;
   height: 67px;
-  background: #efe9fc;
+  background: var(--lavender);
   border-radius: 23px 23px 7px 23px;
-  color: #baa9e1;
+  color: var(--primary);
   font-size: 43px;
   line-height: 45px;
   letter-spacing: 4px;
@@ -465,9 +460,9 @@ onBeforeUnmount(() => support.setViewing(false));
   position: absolute;
   right: 2px;
   bottom: 5px;
-  background: #faf3e9;
-  border: 4px solid white;
-  color: #d8b997;
+  background: var(--warning-soft);
+  border: 4px solid var(--surface);
+  color: var(--warning);
   font-size: 19px;
   line-height: 31px;
   border-radius: 14px 14px 14px 4px;
@@ -480,7 +475,7 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .chat-empty p {
   font-size: 11px;
-  color: #b5a9c0;
+  color: var(--muted);
   line-height: 1.9;
   margin: 0 0 24px;
 }
@@ -501,13 +496,13 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .conversation-start {
   text-align: center;
-  color: #cabfd3;
+  color: var(--muted);
   font-size: 10px;
   margin-bottom: 27px;
 }
 .conversation-welcome {
   font-size: 12px;
-  color: #b1a3bf;
+  color: var(--muted);
   text-align: center;
   padding: 30px 20px;
 }
@@ -522,8 +517,8 @@ onBeforeUnmount(() => support.setViewing(false));
   height: 29px;
   display: grid;
   place-items: center;
-  background: #f3eefb;
-  color: #b5a0cd;
+  background: var(--lavender);
+  color: var(--primary);
   border-radius: 10px;
   flex-shrink: 0;
 }
@@ -532,16 +527,16 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .sender-name {
   display: block;
-  font-size: 9px;
-  color: #bcaaca;
+  font-size: 11px;
+  color: var(--muted);
   margin-bottom: 5px;
 }
 .message-bubble {
-  background: #f6f2fa;
+  background: var(--surface-soft);
   border-radius: 3px 14px 14px 14px;
   padding: 11px 15px;
   font-size: 12px;
-  color: #766488;
+  color: var(--text);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -551,16 +546,16 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .message-time {
   display: block;
-  font-size: 9px;
-  color: #c9bcd2;
+  font-size: 11px;
+  color: var(--muted);
   margin-top: 6px;
 }
 .mine {
   justify-content: flex-end;
 }
 .mine .message-bubble {
-  background: #8170d8;
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary, white);
   border-radius: 14px 3px 14px 14px;
 }
 .mine .message-time {
@@ -572,7 +567,7 @@ onBeforeUnmount(() => support.setViewing(false));
 .activity .message-bubble {
   font-size: 10px;
   background: transparent;
-  color: #bbafc7;
+  color: var(--muted);
 }
 .activity .message-time {
   display: none;
@@ -589,7 +584,7 @@ onBeforeUnmount(() => support.setViewing(false));
   text-decoration: underline;
 }
 .composer {
-  border-top: 1px solid #f2edf7;
+  border-top: 1px solid var(--border);
   padding: 15px 22px 20px;
 }
 .composer :deep(.n-input) {
@@ -608,8 +603,8 @@ onBeforeUnmount(() => support.setViewing(false));
   margin-top: 10px;
 }
 .composer-actions > span {
-  font-size: 9px;
-  color: #c2b6cd;
+  font-size: 11px;
+  color: var(--muted);
 }
 .composer-actions :deep(.n-button) {
   font-size: 11px;
@@ -631,7 +626,7 @@ onBeforeUnmount(() => support.setViewing(false));
   .support-sidebar {
     display: none;
   }
-  .support-intro h2 {
+  .support-intro h1 {
     font-size: 23px;
   }
   .chat-panel {

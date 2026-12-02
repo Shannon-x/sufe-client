@@ -17,7 +17,7 @@
     <string name="app_tagline">基于 mihomo 的高性能多平台代理客户端</string>
 
     <!-- Login -->
-    <string name="login_heading">登录到 Xboard</string>
+    <string name="login_heading">登录到 Sufe</string>
     <string name="login_email">邮箱</string>
     <string name="login_password">密码</string>
     <string name="login_submit">登 录</string>
@@ -258,7 +258,7 @@
     <string name="connect_log_refresh">刷新</string>
     <string name="connect_log_empty">暂无日志,可能内核尚未启动过。</string>
     <string name="connect_vpn_permission_denied">用户拒绝了 VPN 授权,无法开启 TUN 模式</string>
-    <string name="connect_vpn_notification_title">Xboard 已连接</string>
+    <string name="connect_vpn_notification_title">Sufe 已连接</string>
     <string name="connect_vpn_notification_text">节点:%1$s</string>
     <string name="connect_vpn_notification_channel">VPN 连接状态</string>
 
@@ -282,4 +282,24 @@
     <string name="error_api">服务端拒绝请求:%1$s</string>
     <string name="error_other">%1$s</string>
 
+    <string name="nav_overview">总览</string>
+    <string name="nav_nodes">节点</string>
+    <string name="nav_plans">订阅</string>
+    <string name="nav_support">客服</string>
+    <string name="nav_account">我的</string>
+    <string name="action_back">返回</string>
+    <string name="action_preferences">偏好</string>
+    <string name="action_show_password">显示密码</string>
+    <string name="action_hide_password">隐藏密码</string>
+    <string name="connect_action_start">连接</string>
+    <string name="connect_action_stop">断开连接</string>
+    <string name="connect_action_wait">连接中…</string>
+    <string name="connect_node_default">自动选择</string>
+    <string name="connect_status_fallback">正在切换到系统代理…</string>
+    <string name="home_select_node">选择节点</string>
+    <string name="home_custom_rules">分流规则</string>
+    <string name="home_support_unread">客服 · %1$d 条未读</string>
+    <string name="connect_test_progress">测速中…</string>
+    <string name="connect_latency_failed">失败</string>
+    <string name="home_sub_expiry">到期时间 %1$s</string>
 </resources>

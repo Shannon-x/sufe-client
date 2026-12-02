@@ -34,6 +34,7 @@ const message = useMessage();
 const formRef = ref<FormInst | null>(null);
 const captchaRef = ref<InstanceType<typeof CaptchaWidget> | null>(null);
 const submitting = ref(false);
+const submitError = ref("");
 const captchaToken = ref<string | null>(null);
 
 const model = reactive({
@@ -41,13 +42,13 @@ const model = reactive({
   password: "",
 });
 
-const rules: FormRules = {
+const rules = computed<FormRules>(() => ({
   email: [
     { required: true, trigger: ["blur"], message: t("login.fillAll") },
-    { type: "email", trigger: ["blur"], message: "请输入有效的邮箱地址" },
+    { type: "email", trigger: ["blur"], message: t("register.invalidEmail") },
   ],
   password: { required: true, trigger: ["blur"], message: t("login.fillAll") },
-};
+}));
 
 const siteConfig = computed(() => site.config);
 const captchaRequired = computed(() => siteConfig.value?.is_captcha ?? false);
@@ -66,9 +67,13 @@ async function resolveCaptcha(): Promise<string | undefined> {
 }
 
 async function onSubmit() {
+  if (submitting.value) return;
+  submitting.value = true;
+  submitError.value = "";
   try {
     await formRef.value?.validate();
   } catch {
+    submitting.value = false;
     return;
   }
   // If the panel admin enabled captcha but forgot the site key we can't
@@ -76,10 +81,10 @@ async function onSubmit() {
   // one this build doesn't know how to render, bypass the gate and let the
   // backend reject the submission with its own error.
   if (captchaRef.value?.misconfigured) {
-    message.error(t("captcha.misconfigured"));
+    submitError.value = t("captcha.misconfigured");
+    submitting.value = false;
     return;
   }
-  submitting.value = true;
   try {
     const token = await resolveCaptcha();
     if (
@@ -89,8 +94,7 @@ async function onSubmit() {
       !captchaRef.value?.unsupported &&
       !captchaRef.value?.misconfigured
     ) {
-      message.error(t("login.captchaRequired"));
-      submitting.value = false;
+      submitError.value = t("login.captchaRequired");
       return;
     }
     const summary = await auth.login({
@@ -112,7 +116,7 @@ async function onSubmit() {
   } catch (e) {
     captchaRef.value?.reset();
     captchaToken.value = null;
-    message.error(formatError(e, t));
+    submitError.value = formatError(e, t);
   } finally {
     submitting.value = false;
   }
@@ -132,15 +136,16 @@ async function onSubmit() {
           object-fit="contain"
           class="brand-logo"
         />
-        <NH1 class="brand">欢迎回来</NH1>
+        <NH1 class="brand">{{ t("workspace.welcome") }}</NH1>
         <!-- Plain text only — never v-html — backend description is untrusted. -->
-        <NText depth="3">
-          {{ siteConfig?.app_description || t("app.tagline") }}
+        <NText v-if="siteConfig?.app_description" depth="3">
+          {{ siteConfig?.app_description }}
         </NText>
       </div>
       <NDivider />
       <NForm
         ref="formRef"
+        @submit.prevent="onSubmit"
         :model="model"
         :rules="rules"
         label-placement="top"
@@ -163,7 +168,6 @@ async function onSubmit() {
             :input-props="{ autocomplete: 'current-password' }"
             show-password-on="mousedown"
             placeholder="••••••••"
-            @keyup.enter="onSubmit"
           />
         </NFormItem>
         <CaptchaWidget
@@ -173,13 +177,13 @@ async function onSubmit() {
           @token="(v: string) => (captchaToken = v)"
           @error="captchaToken = null"
         />
+        <p v-if="submitError" class="error-note" role="alert">{{ submitError }}</p>
         <NSpace vertical>
           <NButton
             type="primary"
             block
             attr-type="submit"
             :loading="submitting"
-            @click="onSubmit"
           >
             {{ submitting ? t("login.submitting") : t("login.submit") }}
           </NButton>
@@ -196,7 +200,7 @@ async function onSubmit() {
                 {{ t("login.toForget") }}
               </NButton>
             </NSpace>
-            <NButton text size="small" @click="theme.toggle">
+            <NButton text size="small" :aria-label="t(theme.dark ? 'workspace.lightTheme' : 'workspace.darkTheme')" @click="theme.toggle">
               {{ theme.dark ? "☀︎" : "☾" }}
             </NButton>
           </NSpace>
@@ -208,19 +212,14 @@ async function onSubmit() {
 
 <style scoped>
 .login-shell {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: linear-gradient(160deg, #0f172a 0%, #1e293b 50%, #0f766e 100%);
+  width: 100%;
 }
 
 .login-card {
   width: 100%;
   max-width: 420px;
   border-radius: 18px;
-  backdrop-filter: blur(20px);
+
 }
 
 .login-head {

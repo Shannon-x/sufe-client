@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { isDesktop, listen } from "@/platform";
@@ -14,6 +15,8 @@ import {
   NDialogProvider,
   NLoadingBarProvider,
   NSpin,
+  enUS,
+  dateEnUS,
   zhCN,
   dateZhCN,
 } from "naive-ui";
@@ -28,12 +31,16 @@ import { useFeaturesStore } from "@/stores/features";
 import { isRouteEnabled } from "@/router";
 import type { OutboundMode, TraySnapshot, TunnelMode } from "@/types";
 
+const { t, locale } = useI18n();
 const theme = useThemeStore();
 const auth = useAuthStore();
 const site = useSiteStore();
 const conn = useConnectionStore();
 const router = useRouter();
 const route = useRoute();
+const resolvingSession = computed(() =>
+  auth.bootstrapping || !route.matched.length || (route.meta.requiresAuth === true && !auth.session)
+);
 watch(() => auth.session, (next, prev) => {
   if (!next && prev) {
     useNodesStore().reset();
@@ -78,7 +85,7 @@ async function trayConnect() {
     await conn.connect();
     localStorage.removeItem("xboard.manualDisconnect");
   } catch (error) {
-    void notifyInBackground("连接失败", describe(error));
+    void notifyInBackground(t('ui.app.connectFailed'), describe(error));
   }
 }
 async function trayDisconnect() {
@@ -86,7 +93,7 @@ async function trayDisconnect() {
     await conn.disconnect();
     localStorage.setItem("xboard.manualDisconnect", "1");
   } catch (error) {
-    void notifyInBackground("断开失败", describe(error));
+    void notifyInBackground(t('ui.app.disconnectFailed'), describe(error));
   }
 }
 
@@ -105,14 +112,14 @@ async function setupTrayListeners() {
       const next = e.payload === "system_proxy" ? "system_proxy" : "tun";
       void conn
         .setMode(next as TunnelMode)
-        .catch((error) => notifyInBackground("切换连接方式失败", describe(error)));
+        .catch((error) => notifyInBackground(t('ui.app.tunnelChangeFailed'), describe(error)));
     }),
   );
   keepTrayListener(
     await listen<OutboundMode>("tray://set-outbound", (e) => {
       void conn
         .setOutboundMode(e.payload)
-        .catch((error) => notifyInBackground("切换出站模式失败", describe(error)));
+        .catch((error) => notifyInBackground(t('ui.app.modeChangeFailed'), describe(error)));
     }),
   );
   keepTrayListener(
@@ -123,7 +130,7 @@ async function setupTrayListeners() {
         .then(() => {
           if (group === conn.primaryGroup?.name) useNodePreferences().select(name);
         })
-        .catch((error) => notifyInBackground("切换节点失败", describe(error)));
+        .catch((error) => notifyInBackground(t('ui.app.nodeChangeFailed'), describe(error)));
     }),
   );
   keepTrayListener(
@@ -141,6 +148,7 @@ async function setupTrayListeners() {
 // Keep the native tray menu in step with what the stores know. The Rust side
 // ignores a snapshot identical to the last one, so this can run freely.
 const traySnapshot = computed<TraySnapshot>(() => ({
+  locale: locale.value === "en-US" ? "en-US" : "zh-CN",
   signed_in: !!auth.session,
   connected: conn.isConnected,
   busy: conn.isBusy,
@@ -173,13 +181,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides" :locale="zhCN" :date-locale="dateZhCN">
+  <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides" :locale="locale === 'en-US' ? enUS : zhCN" :date-locale="locale === 'en-US' ? dateEnUS : dateZhCN">
     <NLoadingBarProvider>
       <NDialogProvider>
         <NMessageProvider>
-          <NSpin :show="auth.bootstrapping" class="bootstrap-veil">
-            <AppShell v-if="route.meta.requiresAuth && auth.session" />
-            <AuthLayout v-else><RouterView /></AuthLayout>
+          <NSpin :show="resolvingSession" :aria-busy="resolvingSession" class="bootstrap-veil">
+            <template v-if="!resolvingSession">
+              <AppShell v-if="route.meta.requiresAuth" />
+              <AuthLayout v-else><RouterView /></AuthLayout>
+            </template>
           </NSpin>
         </NMessageProvider>
       </NDialogProvider>
@@ -189,10 +199,6 @@ onUnmounted(() => {
 
 <style scoped>
 .bootstrap-veil {
-  /* min-height so NSpin's overlay still covers the viewport on short
-     pages (e.g. Login); Home.vue self-locks to 100vh via its own
-     .home-shell rule, and other routes that legitimately need to scroll
-     are now free to grow past the viewport. */
   min-height: 100vh;
 }
 .bootstrap-veil :deep(.n-spin-content) {

@@ -172,7 +172,12 @@ pub fn prepare_privileged_config(
     put(&mut result, "secret", private_secret.to_owned());
     put(&mut result, "allow-lan", false);
     put(&mut result, "bind-address", "127.0.0.1");
-    put(&mut result, "log-level", "info");
+    let level = source
+        .get(key("log-level"))
+        .and_then(Value::as_str)
+        .filter(|level| matches!(*level, "silent" | "error" | "warning" | "info" | "debug"))
+        .unwrap_or("info");
+    put(&mut result, "log-level", level);
     let mixed_port = source
         .get(key("mixed-port"))
         .and_then(Value::as_u64)
@@ -368,7 +373,7 @@ fn validate_http_url(value: &Value, allow_http: bool) -> Result<()> {
     Ok(())
 }
 
-fn sanitize_proxy(value: &Value) -> Result<Value> {
+pub(crate) fn sanitize_proxy(value: &Value) -> Result<Value> {
     let map = value.as_mapping().ok_or_else(|| reject("节点必须是映射"))?;
     let kind = text(map, "type")?;
     if !matches!(

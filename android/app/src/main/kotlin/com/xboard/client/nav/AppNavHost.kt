@@ -1,6 +1,7 @@
 package com.xboard.client.nav
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -27,6 +28,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.xboard.client.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -111,7 +114,7 @@ fun AppNavHost(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             when (authState) {
                 AuthState.Idle, AuthState.Hydrating -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -178,11 +181,11 @@ private fun MainFlow(viewModel: AppViewModel, vpnBinder: VpnBinder) {
     Scaffold(bottomBar = {
         NavigationBar {
             val tabs = buildList {
-                add(Triple(Routes.HOME, "总览", Icons.Default.Home))
-                add(Triple(Routes.CONNECT, "节点", Icons.Default.Language))
-                if (business.enabled("purchase")) add(Triple(Routes.PLANS, "订阅", Icons.Default.ShoppingBag))
-                if (business.enabled("chatwoot")) add(Triple(Routes.SUPPORT, "客服", Icons.Default.SupportAgent))
-                add(Triple(Routes.ACCOUNT, "我的", Icons.Default.Person))
+                add(Triple(Routes.HOME, R.string.nav_overview, Icons.Default.Home))
+                add(Triple(Routes.CONNECT, R.string.nav_nodes, Icons.Default.Language))
+                if (business.enabled("purchase")) add(Triple(Routes.PLANS, R.string.nav_plans, Icons.Default.ShoppingBag))
+                if (business.enabled("chatwoot")) add(Triple(Routes.SUPPORT, R.string.nav_support, Icons.Default.SupportAgent))
+                add(Triple(Routes.ACCOUNT, R.string.nav_account, Icons.Default.Person))
             }
             val selected = when (entry?.destination?.route) {
                 Routes.ORDERS, Routes.RULES, Routes.FEATURES -> Routes.ACCOUNT
@@ -191,11 +194,11 @@ private fun MainFlow(viewModel: AppViewModel, vpnBinder: VpnBinder) {
             tabs.forEach { (route, label, icon) -> NavigationBarItem(
                 selected = selected == route,
                 onClick = { nav.navigate(route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                icon = { Icon(icon, contentDescription = null) }, label = { Text(label) },
+                icon = { Icon(icon, contentDescription = null) }, label = { Text(stringResource(label)) },
             ) }
         }
     }) { inner ->
-    NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.padding(inner)) {
+    NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.padding(inner).consumeWindowInsets(inner)) {
         composable(Routes.HOME) {
             HomeScreen(
                 viewModel = viewModel,

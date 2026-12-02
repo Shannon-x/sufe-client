@@ -1,12 +1,14 @@
 {
   "name": "xboard-desktop-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:unit": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:ui": "npm run build && playwright test",
     "tauri": "tauri"
   },
   "dependencies": {

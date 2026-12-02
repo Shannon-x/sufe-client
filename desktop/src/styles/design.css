@@ -16,15 +16,17 @@
   --surface: #fff;
   --surface-soft: #f9f9fc;
   --text: #26273d;
-  --muted: #8b8e9f;
-  --border: #edeef5;
-  --primary: #7564e8;
+  --muted: #65697d;
+  --border: #e1e3ef;
+  --primary: #6252cf;
   --primary-hover: #6452d9;
   --lavender: #f0edff;
-  --green: #37a88b;
+  --green: #16755c;
   --green-soft: #e9f7f1;
   --shadow: 0 4px 24px #24254404;
-  --red: #db6471;
+  --red: #ad384b;
+  --warning: #85541d;
+  --warning-soft: #fff2df;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -34,13 +36,16 @@
   --text: #eeeef6;
   --muted: #9a9caf;
   --border: #303144;
-  --primary: #a295ff;
+  --primary: #b0a4ff;
+  --on-primary: #211a3a;
   --primary-hover: #b6acff;
   --lavender: #302c49;
   --green: #63cdb0;
   --green-soft: #1c3b35;
   --shadow: none;
   --red: #f28b98;
+  --warning: #efba78;
+  --warning-soft: #433423;
 }
 * {
   box-sizing: border-box;
@@ -81,8 +86,9 @@ a {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
-  outline: 3px solid #a99aff80;
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary);
   outline-offset: 3px;
 }
 h1,
@@ -134,7 +140,11 @@ h3 {
   gap: 20px;
   margin-bottom: 28px;
 }
+.page-heading > div:first-child {
+  min-width: 0;
+}
 .page-heading h1 {
+  overflow-wrap: anywhere;
   margin: 0 0 6px;
 }
 .page-heading p {
@@ -184,7 +194,7 @@ h3 {
 }
 .button.primary {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, white);
   border-color: var(--primary);
 }
 .button.primary:hover {

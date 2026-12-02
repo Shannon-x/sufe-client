@@ -69,9 +69,9 @@ unzip ~/下载/Sufe-x86_64-unknown-linux-gnu-*.zip    # 英文系统是 ~/Downlo
 sha256sum -c SHA256SUMS
 ```
 
-应该看到两行 `成功`（或 `OK`），分别是 `Sufe_0.1.0_amd64.deb` 和 `Sufe_0.1.0_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
+应该看到两行 `成功`（或 `OK`），分别是 `Sufe_0.2.0_amd64.deb` 和 `Sufe_0.2.0_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
 
-> 试用包的版本号仍是 0.1.0，和以前的旧包一样。区分方法：新包的「总览」页上有「规则 / 全局 / 直连」三个按钮，旧包没有。
+> 下载后请核对设置页中的桌面版本。本轮试用包为 0.2.0，历史构建的文件名和版本号可能不同。
 
 ---
 
@@ -83,7 +83,7 @@ sha256sum -c SHA256SUMS
 
 ```bash
 cd ~/sufe-test
-sudo apt install ./Sufe_0.1.0_amd64.deb
+sudo apt install ./Sufe_0.2.0_amd64.deb
 ```
 
 装完检查：
@@ -98,8 +98,8 @@ getcap /usr/bin/mihomo
 
 ```bash
 mkdir -p ~/Applications
-cp ~/sufe-test/Sufe_0.1.0_amd64.AppImage ~/Applications/
-chmod +x ~/Applications/Sufe_0.1.0_amd64.AppImage
+cp ~/sufe-test/Sufe_0.2.0_amd64.AppImage ~/Applications/
+chmod +x ~/Applications/Sufe_0.2.0_amd64.AppImage
 ```
 
 - 放在**不含空格和中文**的路径下（比如上面的 `~/Applications`），并且测试开机自启后**不要再移动这个文件**，否则开机自启会找不到它。
@@ -115,7 +115,7 @@ chmod +x ~/Applications/Sufe_0.1.0_amd64.AppImage
 xboard-desktop 2>&1 | tee ~/sufe-test/sufe.log
 
 # AppImage
-~/Applications/Sufe_0.1.0_amd64.AppImage 2>&1 | tee ~/sufe-test/sufe.log
+~/Applications/Sufe_0.2.0_amd64.AppImage 2>&1 | tee ~/sufe-test/sufe.log
 ```
 
 窗口打开后**一片空白或花屏**的话，先退出，改用下面的方式启动再试，并在反馈里注明用了这个办法：
@@ -360,9 +360,9 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 4. 关掉「启动时自动检查更新」，退出再打开，确认开关状态被记住。
 
 **应该看到**：
-- 第 2 步：**什么都不弹**。因为更新服务器上的最新版本也是 0.1.0，没有更新时启动检查是静默的。
+- 第 2 步：**什么都不弹**。在服务器尚未发布更高版本时，启动检查是静默的。
 - 第 3 步：提示「当前已经是最新版本」。如果提示的是网络错误，记下原文，可能是当前网络访问不到 GitHub。
-- 「发现新版本 → 安装并重启」这条路径，要等正式发布 v0.2.0 之后才能测，这次不测。
+- 「发现新版本 → 安装并重启」这条路径，需要更新服务器提供比已安装版本更高的已签名版本。
 
 ---
 
@@ -375,7 +375,7 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 sudo apt remove sufe
 
 # AppImage：删掉文件和首次连接时安装的内核
-rm ~/Applications/Sufe_0.1.0_amd64.AppImage
+rm ~/Applications/Sufe_0.2.0_amd64.AppImage
 sudo rm -rf /usr/local/lib/sufe
 
 # 清除登录信息以外的本地数据和设置（下次打开等于全新安装）

@@ -1,0 +1,31 @@
+name: Desktop UI checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - working-directory: desktop
+        run: |
+          npm ci --replace-registry-host=always --registry=https://registry.npmjs.org --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm run test:unit
+          npm run test:ui
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-ui-failures
+          path: desktop/test-results
+          retention-days: 7

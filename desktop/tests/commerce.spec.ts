@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-test.use({ channel: "chrome", viewport: { width: 1440, height: 1000 } });
+test.use({ viewport: { width: 1440, height: 1000 } });
 
 const baseUrl = process.env.SUFE_TEST_URL || "http://127.0.0.1:1420";
 // Test-only replacement at the HTTP boundary. No mock hooks are compiled

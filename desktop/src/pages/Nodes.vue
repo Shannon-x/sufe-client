@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import AppIcon from "@/components/AppIcon.vue";
@@ -8,248 +8,464 @@ import { useConnectionStore } from "@/stores/connection";
 import { useNodePreferences } from "@/stores/nodePreferences";
 import { api } from "@/api";
 import { formatError } from "@/utils/error";
+import {
+  automaticGroup as automatic,
+  selectableGroup as canSelect,
+} from "@/utils/groupSelection";
+import type { ProxyGroup } from "@/types";
+
 const nodes = useNodesStore(),
   conn = useConnectionStore(),
-  prefs = useNodePreferences(),
-  message = useMessage(),
-  { t } = useI18n();
+  prefs = useNodePreferences();
+const message = useMessage();
+const { t, locale } = useI18n();
+const label = (key: string, args: Record<string, string | number> = {}) =>
+  t("nodeViews." + key, args);
+const tab = ref<"all" | "favorites" | "groups">("all");
 const search = ref(""),
-  country = ref("全部地区"),
+  country = ref(""),
   sort = ref("default"),
-  favoritesOnly = ref(false),
-  testing = ref(false),
   selecting = ref("");
-const selected = computed(() => conn.effectiveProxy || prefs.selected);
-const countries = computed(() => [
-  "全部地区",
-  ...nodes.countries.map((c) => c.country),
-]);
+const testing = ref(false),
+  done = ref(0),
+  total = ref(0);
+let run = 0;
+function invalidate() {
+  ++run;
+  testing.value = false;
+}
+watch(() => [conn.isConnected, prefs.accountKey], invalidate, {
+  flush: "sync",
+});
+onBeforeUnmount(invalidate);
+
+const previewGroups = ref<ProxyGroup[]>([]);
+const groupError = ref("");
+const groupLoading = ref(false);
+const groups = computed(() =>
+  conn.isConnected ? conn.proxies : previewGroups.value,
+);
+const groupNames: Record<string, string> = {
+  Selector: "selector",
+  URLTest: "urltest",
+  Fallback: "fallback",
+  LoadBalance: "loadbalance",
+  Relay: "relay",
+};
+function groupType(type: string) {
+  return groupNames[type] ? label(groupNames[type]) : type;
+}
+const selected = computed(() =>
+  conn.isConnected ? conn.effectiveProxy : prefs.selected,
+);
+const favoritesCount = computed(
+  () => nodes.raw.filter((n) => prefs.favorites.includes(n.name)).length,
+);
+const regionNames = computed(
+  () => new Intl.DisplayNames([locale.value], { type: "region" }),
+);
+function region(flag?: string) {
+  if (!flag || !/^\p{Regional_Indicator}{2}$/u.test(flag))
+    return label("unknown");
+  const code = [...flag]
+    .map((c) => String.fromCharCode(c.codePointAt(0)! - 127397))
+    .join("");
+  return regionNames.value.of(code) ?? code;
+}
 const filtered = computed(() => {
-  let list = nodes.sidebarNodes.filter(
+  const query = search.value.trim().toLowerCase();
+  const list = nodes.sidebarNodes.filter(
     (n) =>
-      (!favoritesOnly.value || prefs.favorites.includes(n.name)) &&
-      (country.value === "全部地区" ||
-        n.geo?.country === country.value ||
-        (!n.geo && country.value === "其他")) &&
-      `${n.name} ${n.kind} ${n.geo?.country || ""}`
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase()),
+      (tab.value !== "favorites" || prefs.favorites.includes(n.name)) &&
+      (!country.value || (n.geo?.country || "其他") === country.value) &&
+      [n.name, n.kind, region(n.geo?.flag)].some((value) =>
+        value.toLowerCase().includes(query),
+      ),
   );
   if (sort.value === "latency")
-    list = [...list].sort(
+    list.sort(
       (a, b) =>
-        (prefs.latency[a.name] || 99999) - (prefs.latency[b.name] || 99999),
+        (prefs.latency[a.name] ?? Infinity) -
+        (prefs.latency[b.name] ?? Infinity),
     );
   if (sort.value === "name")
-    list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    list.sort((a, b) => a.name.localeCompare(b.name, locale.value));
   return list;
 });
+function clearFilters() {
+  search.value = country.value = "";
+  tab.value = "all";
+}
 async function select(name: string) {
   if (selecting.value) return;
   selecting.value = name;
   try {
-    if (conn.isConnected) {
-      const g = conn.proxies.find((p) => p.all.includes(name));
-      if (!g) throw new Error("当前代理组中没有该线路，请刷新订阅");
-      await conn.selectProxy(g.name, name);
-    }
-    prefs.select(name);
-    message.success(
-      conn.isConnected ? "已切换到所选线路" : "已设为下次连接线路",
-    );
+    if (conn.isConnected) await conn.selectNode(name);
+    prefs.select(name, !conn.isConnected);
+    message.success(label(conn.isConnected ? "switched" : "scheduled"));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
     selecting.value = "";
   }
 }
-async function testAll() {
-  if (!conn.isConnected) {
-    message.info("连接后即可测试线路延迟");
-    return;
+async function changeMember(group: ProxyGroup, event: Event) {
+  const field = event.currentTarget as HTMLSelectElement;
+  if (selecting.value) return;
+  selecting.value = group.name;
+  try {
+    await conn.selectProxy(group.name, field.value);
+    if (group.name === conn.primaryGroup?.name)
+      prefs.select(conn.effectiveProxy ?? "");
+  } catch (e) {
+    field.value = (automatic(group) ? group.fixed : group.now) ?? "";
+    message.error(formatError(e, t));
+  } finally {
+    selecting.value = "";
   }
-  if (testing.value) return;
-  testing.value = true;
-  const queue = filtered.value.map((n) => n.name);
-  await Promise.all(
-    Array.from({ length: Math.min(5, queue.length) }, async () => {
-      while (queue.length) {
-        const name = queue.shift()!;
-        try {
-          prefs.latency[name] = await api.latencyTest(name);
-        } catch {
-          prefs.latency[name] = null;
-        }
-      }
-    }),
-  );
-  testing.value = false;
 }
+async function testAll() {
+  if (testing.value || !filtered.value.length) return;
+  const version = ++run;
+  const queue = filtered.value.map((n) => n.name);
+  done.value = 0;
+  total.value = queue.length;
+  testing.value = true;
+  try {
+    if (conn.isConnected) {
+      await Promise.all(
+        Array.from({ length: Math.min(5, queue.length) }, async () => {
+          while (queue.length && version === run) {
+            const name = queue.shift()!;
+            const delay = await api.latencyTest(name).catch(() => null);
+            if (version !== run) return;
+            prefs.latency[name] = delay === 0xffffffff ? null : delay;
+            done.value++;
+          }
+        }),
+      );
+    } else {
+      while (queue.length && version === run) {
+        const batch = queue.splice(0, 64);
+        const samples = await api.offlineLatencyTest(batch);
+        if (version !== run) return;
+        for (const name of batch) prefs.latency[name] = samples[name] ?? null;
+        done.value += batch.length;
+      }
+    }
+  } catch (e) {
+    if (version === run) message.error(formatError(e, t));
+  } finally {
+    if (version === run) testing.value = false;
+  }
+}
+const groupRetry = ref(0);
+watch(
+  () => [
+    tab.value,
+    conn.isConnected,
+    prefs.accountKey,
+    nodes.fetchedAt,
+    groupRetry.value,
+  ],
+  (_, __, cleanup) => {
+    if (tab.value !== "groups") return;
+    if (conn.isConnected) {
+      void conn.refreshProxies();
+      const interval = window.setInterval(() => {
+        if (!document.hidden) void conn.refreshProxies();
+      }, 10000);
+      cleanup(() => window.clearInterval(interval));
+    } else {
+      let active = true;
+      cleanup(() => {
+        active = false;
+      });
+      previewGroups.value = [];
+      groupError.value = "";
+      groupLoading.value = true;
+      void api
+        .previewSubscribeGroups()
+        .then((snapshot) => {
+          if (active) previewGroups.value = snapshot;
+        })
+        .catch((e) => {
+          if (active) groupError.value = formatError(e, t);
+        })
+        .finally(() => {
+          if (active) groupLoading.value = false;
+        });
+    }
+  },
+);
 onMounted(() => {
   if (!nodes.raw.length) void nodes.refresh();
 });
 </script>
+
 <template>
   <div>
     <div class="page-heading">
-      <div>
-        <h1>每一站，都有好连接</h1>
-        <p>全球精选线路，找到适合你的那一条。</p>
-      </div>
-      <button class="button" :disabled="nodes.loading" @click="nodes.refresh">
-        <AppIcon
-          name="refresh"
-          :size="15"
-          :class="{ spin: nodes.loading }"
-        />更新订阅
+      <h1>{{ label("title") }}</h1>
+      <button
+        class="button"
+        :disabled="nodes.loading || testing"
+        @click="nodes.refresh"
+      >
+        <AppIcon name="refresh" :size="15" :class="{ spin: nodes.loading }" />{{
+          label("refresh")
+        }}
       </button>
     </div>
     <div class="nodes-summary">
       <div class="summary-emblem"><AppIcon name="globe" :size="28" /></div>
-      <div>
-        <strong>{{ nodes.raw.length }} <small>条可用线路</small></strong>
+      <div class="summary-body">
+        <strong
+          >{{ nodes.raw.length }} <small>{{ label("lines") }}</small></strong
+        >
         <p>
-          覆盖 {{ nodes.countries.length }} 个地区 ·
-          {{
-            selected ? "当前选择：" + selected : "选择线路，下次连接时自动使用"
-          }}
+          {{ label("summary", { count: nodes.countries.length }) }}
+          <template v-if="selected">
+            · {{ label(conn.isConnected ? "selected" : "next") }}
+            {{ selected }}</template
+          >
         </p>
       </div>
       <button
+        v-if="tab !== 'groups'"
         class="button soft"
-        :disabled="testing || !conn.isConnected"
+        :disabled="testing || conn.isBusy || !filtered.length"
         @click="testAll"
       >
         <AppIcon
           :name="testing ? 'refresh' : 'signal'"
           :size="16"
           :class="{ spin: testing }"
-        />{{ testing ? "正在测速…" : "一键测速" }}
+        />
+        <span aria-live="polite">{{
+          testing ? label("measuring", { done, total }) : label("measure")
+        }}</span>
       </button>
     </div>
     <div class="node-toolbar">
       <div class="node-tabs">
         <button
-          :class="{ active: !favoritesOnly }"
-          @click="favoritesOnly = false"
+          :class="{ active: tab === 'all' }"
+          :aria-pressed="tab === 'all'"
+          @click="tab = 'all'"
         >
-          全部线路 <span>{{ nodes.raw.length }}</span></button
-        ><button
-          :class="{ active: favoritesOnly }"
-          @click="favoritesOnly = true"
+          {{ label("all") }} <span>{{ nodes.raw.length }}</span>
+        </button>
+        <button
+          :class="{ active: tab === 'favorites' }"
+          :aria-pressed="tab === 'favorites'"
+          @click="tab = 'favorites'"
         >
-          <AppIcon name="star" :size="14" />我的收藏
-          <span>{{ prefs.favorites.length }}</span>
+          <AppIcon name="star" :size="14" />{{ label("favorites") }}
+          <span>{{ favoritesCount }}</span>
+        </button>
+        <button
+          :class="{ active: tab === 'groups' }"
+          :aria-pressed="tab === 'groups'"
+          @click="tab = 'groups'"
+        >
+          {{ label("groups") }}
         </button>
       </div>
-      <div class="node-filters">
+      <div v-if="tab !== 'groups'" class="node-filters">
         <label class="search-field"
           ><AppIcon name="search" :size="16" /><input
             v-model="search"
-            placeholder="搜索线路或协议"
-            aria-label="搜索线路或协议" /></label
-        ><select v-model="sort" class="field" aria-label="线路排序">
-          <option value="default">默认排序</option>
-          <option value="latency">延迟优先</option>
-          <option value="name">名称排序</option>
+            type="search"
+            :placeholder="label('search')"
+            :aria-label="label('search')"
+        /></label>
+        <select v-model="sort" class="field" :aria-label="label('sort')">
+          <option value="default">{{ label("defaultSort") }}</option>
+          <option value="latency">{{ label("latencySort") }}</option>
+          <option value="name">{{ label("nameSort") }}</option>
         </select>
       </div>
     </div>
-    <div class="country-filters">
-      <button
-        v-for="c in countries"
-        :key="c"
-        :class="{ active: country === c }"
-        @click="country = c"
-      >
-        {{ c }}
-      </button>
-    </div>
-    <div v-if="nodes.lastError" class="error-note" role="alert">
-      {{ nodes.lastError }}
-      <button class="text-button" @click="nodes.refresh">重试</button>
-    </div>
-    <div v-if="!filtered.length" class="panel empty-state">
-      <AppIcon name="globe" :size="42" />
-      <h3>
-        {{
-          nodes.loading
-            ? "正在获取专属线路…"
-            : search || favoritesOnly
-              ? "没有找到匹配的线路"
-              : "这里是你的全球连接地图"
-        }}
-      </h3>
-      <p>
-        {{
-          search || favoritesOnly
-            ? "试试其他关键词，或在全部线路中收藏常用节点。"
-            : "开通订阅后，线路会自动同步到这里。"
-        }}
+    <template v-if="tab === 'groups'">
+      <p v-if="!conn.isConnected" class="nodes-footnote">
+        {{ label("groupOffline") }}
       </p>
-      <RouterLink
-        v-if="!nodes.raw.length && !nodes.loading"
-        class="button primary"
-        to="/plans"
-        >查看订阅套餐</RouterLink
-      >
-    </div>
-    <div class="node-grid">
-      <article
-        v-for="node in filtered"
-        :key="node.name"
-        class="node-card"
-        :class="{ selected: node.name === selected }"
-      >
+      <div v-if="!groups.length" class="panel empty-state" role="status">
+        <AppIcon name="globe" :size="36" />
+        <p>
+          {{
+            (!conn.isConnected && groupError) ||
+            label(!conn.isConnected && groupLoading ? "loading" : "groupEmpty")
+          }}
+        </p>
         <button
-          class="node-main"
-          :disabled="!!selecting"
-          @click="select(node.name)"
+          v-if="conn.isConnected || !groupLoading"
+          class="button"
+          @click="groupRetry++"
         >
-          <span class="flag">{{ node.geo?.flag || "◎" }}</span
-          ><span class="node-text"
-            ><strong>{{ node.name }}</strong
-            ><small
-              >{{ node.geo?.country || "全球线路" }} <i>·</i>
-              {{ node.kind.toUpperCase() }}</small
-            ></span
-          ><span class="select-ring"
-            ><AppIcon v-if="node.name === selected" name="check" :size="12"
-          /></span>
+          {{ label("retry") }}
         </button>
-        <div class="node-card-bottom">
-          <span
-            v-if="prefs.latency[node.name]"
-            class="delay"
-            :class="{ slow: (prefs.latency[node.name] || 0) > 180 }"
-            ><AppIcon name="signal" :size="13" />{{
-              prefs.latency[node.name]
-            }}
-            ms</span
-          ><span v-else class="untested">{{
-            node.name in prefs.latency ? "暂不可达" : "延迟未测试"
-          }}</span
-          ><span v-if="node.name === selected" class="selected-tag">已选择</span
-          ><button
-            class="favorite"
-            :class="{ saved: prefs.favorites.includes(node.name) }"
-            :aria-label="
-              (prefs.favorites.includes(node.name) ? '取消收藏 ' : '收藏 ') +
-              node.name
-            "
-            @click="prefs.toggleFavorite(node.name)"
+      </div>
+      <div v-else class="group-grid">
+        <section
+          v-for="g in groups"
+          :key="g.name"
+          class="node-card policy-group"
+        >
+          <header>
+            <h2>{{ g.name }}</h2>
+            <small>{{ groupType(g.type) }}</small>
+          </header>
+          <p v-if="conn.isConnected">
+            {{ label("selected") }} ·
+            <strong>{{ g.now || label("noSelection") }}</strong>
+          </p>
+          <select
+            v-if="conn.isConnected && canSelect(g) && g.all.length"
+            class="field"
+            :aria-label="label('selectMember', { name: g.name })"
+            :value="(automatic(g) ? g.fixed : g.now) ?? ''"
+            :disabled="!!selecting"
+            @change="changeMember(g, $event)"
           >
-            <AppIcon name="star" :size="16" />
+            <option v-if="automatic(g)" value="">
+              {{ label("automatic") }}
+            </option>
+            <option v-for="member in g.all" :key="member" :value="member">
+              {{ member }}
+            </option>
+          </select>
+          <details v-else-if="g.all.length">
+            <summary>{{ label("members", { count: g.all.length }) }}</summary>
+            <ul class="members">
+              <li v-for="member in g.all" :key="member">{{ member }}</li>
+            </ul>
+          </details>
+          <p v-else>{{ label("none") }}</p>
+        </section>
+      </div>
+    </template>
+    <template v-else>
+      <div class="country-filters">
+        <button
+          :class="{ active: !country }"
+          :aria-pressed="!country"
+          @click="country = ''"
+        >
+          {{ label("regions") }}
+        </button>
+        <button
+          v-for="c in nodes.countries"
+          :key="c.country"
+          :class="{ active: country === c.country }"
+          :aria-pressed="country === c.country"
+          @click="country = c.country"
+        >
+          {{ region(c.flag) }}
+        </button>
+      </div>
+      <div v-if="nodes.lastError" class="error-note" role="alert">
+        {{ nodes.lastError }}
+        <button class="text-button" @click="nodes.refresh">
+          {{ label("retry") }}
+        </button>
+      </div>
+      <div
+        v-if="!filtered.length && !nodes.lastError"
+        class="panel empty-state"
+        role="status"
+      >
+        <AppIcon name="globe" :size="40" />
+        <h3>
+          {{
+            label(
+              nodes.loading
+                ? "loading"
+                : nodes.raw.length
+                  ? "noMatch"
+                  : "empty",
+            )
+          }}
+        </h3>
+        <button
+          v-if="!nodes.loading && nodes.raw.length"
+          class="button"
+          @click="clearFilters"
+        >
+          {{ label("clear") }}
+        </button>
+        <RouterLink
+          v-else-if="!nodes.loading"
+          class="button primary"
+          to="/plans"
+          >{{ label("plans") }}</RouterLink
+        >
+      </div>
+      <div class="node-grid">
+        <article
+          v-for="node in filtered"
+          :key="node.name"
+          class="node-card"
+          :class="{ selected: node.name === selected }"
+        >
+          <button
+            class="node-main"
+            :disabled="!!selecting || conn.isBusy"
+            :aria-pressed="node.name === selected"
+            :title="node.name"
+            @click="select(node.name)"
+          >
+            <span class="flag" aria-hidden="true">{{
+              node.geo?.flag || "◎"
+            }}</span>
+            <span class="node-text"
+              ><strong>{{ node.name }}</strong
+              ><small
+                >{{ node.geo ? region(node.geo.flag) : label("global") }}
+                <i>·</i> {{ node.kind.toUpperCase() }}</small
+              ></span
+            >
+            <span class="select-ring"
+              ><AppIcon v-if="node.name === selected" name="check" :size="12"
+            /></span>
           </button>
-        </div>
-      </article>
-    </div>
-    <p class="nodes-footnote">
-      <AppIcon
-        name="info"
-        :size="13"
-      />延迟取决于当前网络环境；连接后可测速，切换线路可能中断正在传输的连接。
-    </p>
+          <div class="node-card-bottom">
+            <span
+              v-if="prefs.latency[node.name] != null"
+              class="delay"
+              :class="{ slow: (prefs.latency[node.name] ?? 0) > 180 }"
+              ><AppIcon name="signal" :size="13" />{{
+                prefs.latency[node.name]
+              }}
+              ms</span
+            >
+            <span v-else class="untested">{{
+              label(node.name in prefs.latency ? "unreachable" : "untested")
+            }}</span>
+            <span v-if="node.name === selected" class="selected-tag">{{
+              label("selected")
+            }}</span>
+            <button
+              class="favorite"
+              :class="{ saved: prefs.favorites.includes(node.name) }"
+              :aria-pressed="prefs.favorites.includes(node.name)"
+              :aria-label="
+                label(prefs.favorites.includes(node.name) ? 'unsave' : 'save', {
+                  name: node.name,
+                })
+              "
+              @click="prefs.toggleFavorite(node.name)"
+            >
+              <AppIcon name="star" :size="16" />
+            </button>
+          </div>
+        </article>
+      </div>
+      <p v-if="filtered.length" class="nodes-footnote">
+        <AppIcon name="info" :size="14" />{{ label("offlineHint") }}
+      </p>
+    </template>
   </div>
 </template>
 <style scoped>
@@ -321,7 +537,7 @@ onMounted(() => {
   font-weight: 550;
 }
 .node-tabs span {
-  font-size: 9px;
+  font-size: 11px;
   background: var(--border);
   padding: 0 5px;
   border-radius: 4px;
@@ -426,7 +642,7 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 .node-text small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
   display: block;
   margin-top: 5px;
@@ -455,7 +671,7 @@ onMounted(() => {
   align-items: center;
   border-top: 1px solid var(--border);
   padding: 10px 17px;
-  font-size: 9px;
+  font-size: 11px;
 }
 .delay {
   color: var(--green);
@@ -484,7 +700,7 @@ onMounted(() => {
   fill: #d6a54d33;
 }
 .selected-tag {
-  font-size: 8px;
+  font-size: 11px;
   color: var(--primary);
   margin-left: auto;
 }
@@ -520,7 +736,7 @@ onMounted(() => {
     flex-wrap: wrap;
   }
   .nodes-summary > .button {
-    margin-left: 70px;
+    margin-left: 0;
   }
   .summary-emblem {
     width: 48px;
@@ -562,6 +778,81 @@ onMounted(() => {
   .nodes-footnote svg {
     flex-shrink: 0;
     margin-top: 3px;
+  }
+}
+.summary-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 16px;
+}
+.policy-group {
+  padding: 18px;
+}
+.policy-group header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+.policy-group h2 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.policy-group small,
+.policy-group p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.policy-group strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.policy-group select {
+  width: 100%;
+}
+.policy-group summary {
+  margin-top: 10px;
+  padding-block: 6px;
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.members {
+  font-size: 12px;
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+}
+.search-field:focus-within {
+  border-color: var(--primary);
+}
+.node-main:focus-visible {
+  outline-offset: -3px;
+}
+.favorite {
+  min-width: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 560px) {
+  .node-filters,
+  .node-tabs {
+    flex-wrap: wrap;
+  }
+  .node-tabs {
+    gap: 12px;
+  }
+  .node-filters select {
+    width: auto;
+  }
+  .search-field,
+  .search-field input {
+    min-width: 0;
   }
 }
 </style>

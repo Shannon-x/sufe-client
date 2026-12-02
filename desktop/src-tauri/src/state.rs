@@ -129,6 +129,9 @@ impl AppState {
                         binary_path,
                         work_dir,
                     ));
+                    if let Some(store) = self.persistence.get() {
+                        manager.set_network_settings(store.network_settings());
+                    }
                     manager.set_requested_mode(*self.requested_mode.read());
                     manager.set_requested_outbound_mode(*self.outbound_mode.read());
                     if let Some(g) = *self.proxy_guard_enabled.read() {
@@ -140,19 +143,17 @@ impl AppState {
     }
 }
 
-/// Pick the right launcher for the host OS. macOS routes through
-/// `xboard-helper` (LaunchDaemon → Unix socket) so mihomo can create a
-/// utun device; Windows still falls back to the direct launcher until
-/// `xboard-svc` ships; Linux relies on the deb/rpm `setcap` install and
-/// uses `binary_path` to verify the install actually granted the cap
-/// before announcing TUN as available.
+/// Windows/macOS use a privileged service for TUN and a user-owned sidecar
+/// for system proxy. Linux checks capabilities on its managed executable.
 fn pick_launcher(app: &AppHandle, binary_path: &std::path::Path) -> Arc<dyn KernelLauncher> {
     #[cfg(target_os = "macos")]
     {
         let _ = binary_path;
-        use xboard_core::kernel::launcher::HelperSocketLauncher;
+        use xboard_core::kernel::launcher::{DesktopServiceLauncher, HelperSocketLauncher};
         let installer = crate::helper_install::build_installer(app);
-        Arc::new(HelperSocketLauncher::new().with_installer(installer))
+        Arc::new(DesktopServiceLauncher::new(
+            HelperSocketLauncher::new().with_installer(installer),
+        ))
     }
     #[cfg(target_os = "linux")]
     {
@@ -164,9 +165,11 @@ fn pick_launcher(app: &AppHandle, binary_path: &std::path::Path) -> Arc<dyn Kern
     #[cfg(target_os = "windows")]
     {
         let _ = binary_path;
-        use xboard_core::kernel::launcher::SvcPipeLauncher;
+        use xboard_core::kernel::launcher::{DesktopServiceLauncher, SvcPipeLauncher};
         let installer = crate::svc_install::build_installer(app);
-        Arc::new(SvcPipeLauncher::new().with_installer(installer))
+        Arc::new(DesktopServiceLauncher::new(
+            SvcPipeLauncher::new().with_installer(installer),
+        ))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
@@ -181,7 +184,7 @@ fn pick_launcher(app: &AppHandle, binary_path: &std::path::Path) -> Arc<dyn Kern
 /// drops it next to the main executable in production and under
 /// `target/<profile>/binaries/mihomo-<triple>` in dev. We let the shell
 /// plugin compute the right path, then extract it via `From<Command>`.
-fn resolve_mihomo_path(app: &AppHandle) -> Result<PathBuf, CommandError> {
+pub(crate) fn resolve_mihomo_path(app: &AppHandle) -> Result<PathBuf, CommandError> {
     let cmd = app
         .shell()
         .sidecar("mihomo")

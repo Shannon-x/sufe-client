@@ -13,6 +13,7 @@ pub mod guest;
 pub mod helper;
 pub mod kernel;
 pub mod meta;
+pub mod network;
 pub mod nodes;
 pub mod notice;
 pub mod session;

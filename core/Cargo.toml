@@ -85,6 +85,7 @@ mobile = []
 # plus OS keychain for the Sanctum bearer (auth_data). Mobile builds skip
 # `keyring`; Android will land its own JNI-based SecureStore impl.
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
+tempfile = "3"
 sysproxy = "0.3"
 keyring = { workspace = true }
 

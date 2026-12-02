@@ -525,7 +525,7 @@ impl Client {
         to_json(
             &crate::api::support::request(
                 &config,
-                &self.http.backend_base_url().to_string(),
+                self.http.backend_base_url(),
                 &email,
                 Some(self.secure.clone()),
                 &action,

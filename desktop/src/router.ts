@@ -110,9 +110,7 @@ router.beforeEach(async (to) => {
 
   // Wait for cold-start hydration before letting any route resolve. This is
   // what stops a "/login → /" flash when a valid snapshot exists on disk.
-  while (auth.bootstrapping) {
-    await new Promise((r) => setTimeout(r, 16));
-  }
+  if (auth.bootstrapping) await auth.bootstrap();
 
   if (to.meta.requiresAuth && !auth.session) {
     return { name: "login", query: { redirect: to.fullPath } };
