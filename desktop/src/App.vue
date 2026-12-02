@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
-import { listen } from "@/platform";
+import { isDesktop, listen } from "@/platform";
+import { api } from "@/api";
+import { notifyInBackground } from "@/utils/notify";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import AppShell from "@/components/AppShell.vue";
 import AuthLayout from "@/components/AuthLayout.vue";
@@ -20,10 +22,11 @@ import { useAuthStore } from "@/stores/auth";
 import { useSiteStore } from "@/stores/site";
 import { useConnectionStore } from "@/stores/connection";
 import { useNodesStore } from "@/stores/nodes";
+import { useNodePreferences } from "@/stores/nodePreferences";
 import { usePlanStore } from "@/stores/plan";
 import { useFeaturesStore } from "@/stores/features";
 import { isRouteEnabled } from "@/router";
-import type { TunnelMode } from "@/types";
+import type { OutboundMode, TraySnapshot, TunnelMode } from "@/types";
 
 const theme = useThemeStore();
 const auth = useAuthStore();
@@ -60,21 +63,72 @@ function keepTrayListener(off: UnlistenFn) {
   else trayUnlisten.push(off);
 }
 
+// Tray and global-shortcut actions usually run while the window is hidden,
+// so a failure is reported through a system notification (when allowed)
+// instead of an in-app toast nobody would see.
+const describe = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : typeof error === "object" && error && "message" in error
+      ? String((error as { message: unknown }).message)
+      : String(error);
+async function trayConnect() {
+  if (!auth.session) return;
+  try {
+    await conn.connect();
+    localStorage.removeItem("xboard.manualDisconnect");
+  } catch (error) {
+    void notifyInBackground("连接失败", describe(error));
+  }
+}
+async function trayDisconnect() {
+  try {
+    await conn.disconnect();
+    localStorage.setItem("xboard.manualDisconnect", "1");
+  } catch (error) {
+    void notifyInBackground("断开失败", describe(error));
+  }
+}
+
 async function setupTrayListeners() {
+  keepTrayListener(await listen("tray://connect", () => void trayConnect()));
   keepTrayListener(
-    await listen("tray://connect", () => {
-      void conn.connect().catch(() => undefined);
-    }),
+    await listen("tray://disconnect", () => void trayDisconnect()),
   );
   keepTrayListener(
-    await listen("tray://disconnect", () => {
-      void conn.disconnect().catch(() => undefined);
+    await listen("tray://toggle-connection", () => {
+      void (conn.isConnected || conn.isBusy ? trayDisconnect() : trayConnect());
     }),
   );
   keepTrayListener(
     await listen<string>("tray://set-mode", (e) => {
       const next = e.payload === "system_proxy" ? "system_proxy" : "tun";
-      void conn.setMode(next as TunnelMode).catch(() => undefined);
+      void conn
+        .setMode(next as TunnelMode)
+        .catch((error) => notifyInBackground("切换连接方式失败", describe(error)));
+    }),
+  );
+  keepTrayListener(
+    await listen<OutboundMode>("tray://set-outbound", (e) => {
+      void conn
+        .setOutboundMode(e.payload)
+        .catch((error) => notifyInBackground("切换出站模式失败", describe(error)));
+    }),
+  );
+  keepTrayListener(
+    await listen<{ group: string; name: string }>("tray://select-node", (e) => {
+      const { group, name } = e.payload;
+      void conn
+        .selectProxy(group, name)
+        .then(() => {
+          if (group === conn.primaryGroup?.name) useNodePreferences().select(name);
+        })
+        .catch((error) => notifyInBackground("切换节点失败", describe(error)));
+    }),
+  );
+  keepTrayListener(
+    await listen("tray://open-nodes", () => {
+      void router.push("/nodes").catch(() => undefined);
     }),
   );
   keepTrayListener(
@@ -83,6 +137,25 @@ async function setupTrayListeners() {
     }),
   );
 }
+
+// Keep the native tray menu in step with what the stores know. The Rust side
+// ignores a snapshot identical to the last one, so this can run freely.
+const traySnapshot = computed<TraySnapshot>(() => ({
+  signed_in: !!auth.session,
+  connected: conn.isConnected,
+  busy: conn.isBusy,
+  tunnel_mode: conn.mode,
+  outbound_mode: conn.outboundMode,
+  group: conn.primaryGroup?.name ?? null,
+  nodes: conn.primaryGroup?.all ?? [],
+  current: conn.primaryGroup?.now ?? null,
+}));
+if (isDesktop)
+  watch(
+    traySnapshot,
+    (snapshot) => void api.updateTray(snapshot).catch(() => undefined),
+    { immediate: true },
+  );
 
 // Hydrate session + warm site config in parallel. Bootstrap rejection is
 // already swallowed inside the store; we don't surface anything here.

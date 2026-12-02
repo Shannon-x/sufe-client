@@ -584,6 +584,31 @@ impl KernelDriver for MihomoDriver {
             })
             .collect())
     }
+
+    async fn set_outbound_mode(&self, mode: &str) -> Result<()> {
+        if !self.is_running().await {
+            return Err(XboardError::KernelNotRunning);
+        }
+        let resp = self
+            .with_auth(
+                self.http
+                    .patch(self.controller_url("/configs"))
+                    .json(&serde_json::json!({ "mode": mode })),
+            )
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            Ok(())
+        } else {
+            // The privileged control gateway deliberately refuses `/configs`
+            // writes; the manager treats this as "reconnect to apply".
+            Err(XboardError::Kernel(format!(
+                "set_outbound_mode({mode}) refused: {status}"
+            )))
+        }
+    }
 }
 
 /// Tiny URL component encoder so we don't pull in `percent-encoding`. Only

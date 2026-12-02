@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::ShellExt;
 use xboard_core::api::HttpClient;
-use xboard_core::kernel::TunnelMode;
+use xboard_core::kernel::{OutboundMode, TunnelMode};
 use xboard_core::profile::ProfileFetcher;
 use xboard_core::storage::SecureStore;
 use xboard_core::tunnel::DefaultSystemProxy;
@@ -26,6 +26,9 @@ pub struct AppState {
     /// User-requested tunnel mode. This is stored before the lazy
     /// `KernelManager` exists so the first connect honors the UI selection.
     pub requested_mode: RwLock<TunnelMode>,
+    /// User-requested outbound mode (rule / global / direct), cached for the
+    /// same reason as `requested_mode`.
+    pub outbound_mode: RwLock<OutboundMode>,
     /// Lazily initialized on the first `connect` call so we don't spin up
     /// the kernel manager (which spawns a broadcast channel) for users who
     /// never get past the login screen.
@@ -53,6 +56,7 @@ impl Default for AppState {
             client: RwLock::new(None),
             auth: RwLock::new(None),
             requested_mode: RwLock::new(TunnelMode::Tun),
+            outbound_mode: RwLock::new(OutboundMode::default()),
             kernel: OnceCell::new(),
             persistence: OnceCell::new(),
             secure: OnceCell::new(),
@@ -126,6 +130,7 @@ impl AppState {
                         work_dir,
                     ));
                     manager.set_requested_mode(*self.requested_mode.read());
+                    manager.set_requested_outbound_mode(*self.outbound_mode.read());
                     if let Some(g) = *self.proxy_guard_enabled.read() {
                         manager.set_proxy_guard_enabled(g);
                     }
@@ -152,7 +157,9 @@ fn pick_launcher(app: &AppHandle, binary_path: &std::path::Path) -> Arc<dyn Kern
     #[cfg(target_os = "linux")]
     {
         let _ = app;
-        Arc::new(crate::linux_launcher::LinuxManagedLauncher::new(binary_path.to_path_buf()))
+        Arc::new(crate::linux_launcher::LinuxManagedLauncher::new(
+            binary_path.to_path_buf(),
+        ))
     }
     #[cfg(target_os = "windows")]
     {

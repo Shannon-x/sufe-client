@@ -24,12 +24,12 @@ pub mod benefits;
 pub mod client;
 pub mod deployment;
 pub mod guest;
-pub mod runtime_config;
-pub mod support;
 pub mod notice;
 pub mod order;
 pub mod plan;
+pub mod runtime_config;
 pub(crate) mod serde_helpers;
+pub mod support;
 pub mod ticket;
 pub mod transport;
 pub mod types;
@@ -351,7 +351,7 @@ impl HttpClient {
                 Err(e) => return Err(XboardError::Network(e.without_url())),
             };
             let status = response.status().as_u16();
-            if readonly && matches!(status, 502 | 503 | 504) && attempt + 1 < endpoints.len() {
+            if readonly && matches!(status, 502..=504) && attempt + 1 < endpoints.len() {
                 continue;
             }
             let nonce = response

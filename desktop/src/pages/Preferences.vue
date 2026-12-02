@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { NSwitch, useMessage, useDialog } from "naive-ui";
 import { useI18n } from "vue-i18n";
-import { check } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
 import {
   isPermissionGranted,
   requestPermission,
@@ -12,13 +10,31 @@ import AppIcon from "@/components/AppIcon.vue";
 import { useThemeStore } from "@/stores/theme";
 import { useConnectionStore } from "@/stores/connection";
 import { useFeaturesStore } from "@/stores/features";
+import {
+  SUBSCRIPTION_REFRESH_CHOICES,
+  useBackgroundStore,
+} from "@/stores/background";
 import { api } from "@/api";
 import { isDesktop } from "@/platform";
 import { formatError } from "@/utils/error";
-import type { TunnelMode, KernelHealth, HelperStatus } from "@/types";
+import { offerUpdate } from "@/utils/updater";
+import {
+  acceleratorFromEvent,
+  formatAccelerator,
+  hasStrongModifier,
+} from "@/utils/hotkey";
+import type {
+  TunnelMode,
+  KernelHealth,
+  HelperStatus,
+  HotkeyAction,
+  HotkeyBinding,
+  LaunchSettings,
+} from "@/types";
 const theme = useThemeStore(),
   conn = useConnectionStore(),
   features = useFeaturesStore(),
+  background = useBackgroundStore(),
   message = useMessage(),
   dialog = useDialog(),
   { t } = useI18n();
@@ -34,7 +50,47 @@ const autoConnect = ref(
   kernelVersion = ref(""),
   health = ref<KernelHealth | null>(null),
   helper = ref<HelperStatus | null>(null),
+  launch = ref<LaunchSettings | null>(null),
+  launchBusy = ref(false),
+  hotkeys = ref<HotkeyBinding[]>([]),
+  recording = ref<HotkeyAction | null>(null),
+  hotkeyBusy = ref(false),
   error = ref("");
+const isMac = /Mac/i.test(navigator.userAgent);
+const hotkeyActions: { action: HotkeyAction; title: string; description: string }[] = [
+  {
+    action: "toggle_connection",
+    title: "连接 / 断开",
+    description: "不用打开窗口，一键开关连接",
+  },
+  {
+    action: "toggle_window",
+    title: "显示 / 隐藏主窗口",
+    description: "随时呼出或收起 Sufe",
+  },
+];
+const hotkeyRows = computed(() =>
+  hotkeyActions.map((row) => {
+    const binding = hotkeys.value.find((b) => b.action === row.action);
+    return {
+      ...row,
+      bound: !!binding?.accelerator,
+      inactive: !!binding?.accelerator && !binding.active,
+      label: binding?.accelerator
+        ? formatAccelerator(binding.accelerator, isMac)
+        : "点击设置",
+    };
+  }),
+);
+const lastRefresh = computed(() =>
+  background.lastSubscriptionRefresh
+    ? "，上次同步于 " +
+      new Date(background.lastSubscriptionRefresh).toLocaleTimeString("zh-CN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "",
+);
 async function load() {
   loading.value = true;
   error.value = "";
@@ -44,6 +100,8 @@ async function load() {
     api.kernelHealth(),
     api.helperStatus(),
     api.proxyGuardEnabled(),
+    api.launchSettings(),
+    api.hotkeys(),
   ]);
   if (result[0].status === "fulfilled") appVersion.value = result[0].value;
   if (result[1].status === "fulfilled")
@@ -51,6 +109,8 @@ async function load() {
   if (result[2].status === "fulfilled") health.value = result[2].value;
   if (result[3].status === "fulfilled") helper.value = result[3].value;
   if (result[4].status === "fulfilled") guard.value = result[4].value;
+  if (result[5].status === "fulfilled") launch.value = result[5].value;
+  if (result[6].status === "fulfilled") hotkeys.value = result[6].value;
   if (result.some((r) => r.status === "rejected"))
     error.value = "部分状态暂时无法读取，请刷新或查看运行日志。";
   if (isDesktop)
@@ -68,6 +128,64 @@ function saveAuto(value: boolean) {
   } catch {
     message.error("偏好保存失败，请重试");
   }
+}
+async function changeAutostart(value: boolean) {
+  if (launchBusy.value) return;
+  launchBusy.value = true;
+  try {
+    launch.value = await api.setAutostart(value);
+    message.success(value ? "已设置开机自启" : "已取消开机自启");
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    launchBusy.value = false;
+  }
+}
+async function changeSilentStart(value: boolean) {
+  if (launchBusy.value) return;
+  launchBusy.value = true;
+  try {
+    launch.value = await api.setSilentStart(value);
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    launchBusy.value = false;
+  }
+}
+async function saveHotkey(action: HotkeyAction, accelerator: string | null) {
+  if (hotkeyBusy.value) return;
+  hotkeyBusy.value = true;
+  try {
+    hotkeys.value = await api.setHotkey(action, accelerator);
+    recording.value = null;
+    message.success(accelerator ? "快捷键已保存" : "快捷键已清除");
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    hotkeyBusy.value = false;
+  }
+}
+// While a row is recording, the next key combination becomes its shortcut.
+// Captured at the window so the keys never reach the page underneath.
+function onHotkeyKeydown(event: KeyboardEvent) {
+  const action = recording.value;
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") {
+    recording.value = null;
+    return;
+  }
+  const accelerator = acceleratorFromEvent(event);
+  if (!accelerator) return;
+  if (!hasStrongModifier(accelerator)) {
+    message.warning("快捷键需要包含 Ctrl、Alt 或 Cmd/Win 键");
+    return;
+  }
+  void saveHotkey(action, accelerator);
+}
+function stopRecording(action: HotkeyAction) {
+  if (recording.value === action) recording.value = null;
 }
 async function changeMode(mode: TunnelMode) {
   if (loading.value || conn.isBusy) return;
@@ -125,40 +243,29 @@ async function serviceAction(remove = false) {
   }
 }
 async function update() {
-  if (!isDesktop) {
-    message.info("请在桌面客户端中检查更新");
-    return;
-  }
+  if (updateBusy.value) return;
   updateBusy.value = true;
   try {
-    const available = await check();
-    if (!available) {
-      message.success("当前已经是最新版本");
-      return;
-    }
-    dialog.info({
-      title: "发现新版本 " + available.version,
-      content: available.body || "安装更新后将重新启动客户端。",
-      positiveText: "安装并重启",
-      negativeText: "稍后",
-      onPositiveClick: async () => {
-        try {
-          if (conn.isConnected) await conn.disconnect();
-          await available.downloadAndInstall();
-          await relaunch();
-        } catch (e) {
-          message.error(formatError(e, t));
-          return false;
-        }
+    await offerUpdate({
+      dialog,
+      message,
+      silent: false,
+      describe: (e) => formatError(e, t),
+      disconnect: async () => {
+        if (conn.isConnected || conn.isBusy) await conn.disconnect();
       },
     });
-  } catch (e) {
-    message.error(formatError(e, t));
   } finally {
     updateBusy.value = false;
   }
 }
-onMounted(load);
+onMounted(() => {
+  window.addEventListener("keydown", onHotkeyKeydown, true);
+  void load();
+});
+onUnmounted(() =>
+  window.removeEventListener("keydown", onHotkeyKeydown, true),
+);
 </script>
 <template>
   <div>
@@ -206,6 +313,38 @@ onMounted(load);
               :value="autoConnect"
               aria-label="启动时自动连接"
               @update:value="saveAuto"
+            />
+          </div>
+          <div class="setting-row">
+            <div>
+              <strong>开机自启</strong>
+              <p>
+                {{
+                  launch && !launch.supported
+                    ? "当前系统环境不支持由应用设置开机自启"
+                    : "登录系统后自动启动 Sufe"
+                }}
+              </p>
+            </div>
+            <NSwitch
+              :value="!!launch?.autostart"
+              :disabled="launchBusy || !launch?.supported"
+              :aria-disabled="launchBusy || !launch?.supported"
+              aria-label="开机自启"
+              @update:value="changeAutostart"
+            />
+          </div>
+          <div class="setting-row">
+            <div>
+              <strong>静默启动</strong>
+              <p>开机自启时只留在系统托盘，不弹出主窗口</p>
+            </div>
+            <NSwitch
+              :value="!!launch?.silent_start"
+              :disabled="launchBusy || !launch?.autostart"
+              :aria-disabled="launchBusy || !launch?.autostart"
+              aria-label="静默启动"
+              @update:value="changeSilentStart"
             />
           </div>
           <div class="setting-row">
@@ -301,6 +440,91 @@ onMounted(load);
           </div>
           <div class="info-note">
             切换连接模式会重新建立连接，正在进行的下载可能暂时中断。
+          </div>
+        </section>
+        <section class="panel">
+          <h2 class="settings-title">
+            <AppIcon name="refresh" :size="18" />订阅与更新
+          </h2>
+          <div class="setting-row">
+            <div>
+              <strong>订阅自动更新</strong>
+              <p>
+                定时同步套餐与线路列表，不会打断正在使用的连接{{ lastRefresh }}
+              </p>
+            </div>
+            <select
+              :value="background.subscriptionRefreshMinutes"
+              class="field mode-select"
+              aria-label="订阅自动更新"
+              @change="
+                background.setSubscriptionRefreshMinutes(
+                  Number(($event.target as HTMLSelectElement).value),
+                )
+              "
+            >
+              <option
+                v-for="choice in SUBSCRIPTION_REFRESH_CHOICES"
+                :key="choice.minutes"
+                :value="choice.minutes"
+              >
+                {{ choice.label }}
+              </option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div>
+              <strong>启动时自动检查更新</strong>
+              <p>发现新版本时提示你，是否安装由你决定</p>
+            </div>
+            <NSwitch
+              :value="background.autoCheckUpdate"
+              aria-label="启动时自动检查更新"
+              @update:value="background.setAutoCheckUpdate"
+            />
+          </div>
+        </section>
+        <section v-if="hotkeys.length" class="panel">
+          <h2 class="settings-title">
+            <AppIcon name="lightning" :size="18" />全局快捷键
+          </h2>
+          <div v-for="row in hotkeyRows" :key="row.action" class="setting-row">
+            <div>
+              <strong
+                >{{ row.title }}
+                <span
+                  v-if="row.inactive"
+                  class="inline-status"
+                  title="这个组合键已被其他应用占用，本次启动未能注册"
+                  >未生效</span
+                ></strong
+              >
+              <p>{{ row.description }}</p>
+            </div>
+            <div class="helper-actions">
+              <button
+                class="button small hotkey-button"
+                :class="{ recording: recording === row.action }"
+                :disabled="hotkeyBusy"
+                :aria-label="row.title + ' 快捷键'"
+                @click="recording = row.action"
+                @blur="stopRecording(row.action)"
+              >
+                {{ recording === row.action ? "请按下组合键…" : row.label }}</button
+              ><button
+                v-if="row.bound"
+                class="text-button"
+                :disabled="hotkeyBusy"
+                :aria-label="'清除 ' + row.title + ' 快捷键'"
+                @click="saveHotkey(row.action, null)"
+              >
+                清除
+              </button>
+            </div>
+          </div>
+          <div class="info-note">
+            窗口隐藏时也能使用。组合键需包含 Ctrl、Alt 或 Cmd/Win 键，录入时按
+            Esc 取消。部分 Linux 桌面（Wayland）不支持全局快捷键。
           </div>
         </section>
         <section class="panel">
@@ -447,6 +671,15 @@ onMounted(load);
   font-size: 11px;
   max-width: 115px;
   padding: 8px 10px;
+}
+.hotkey-button {
+  min-width: 118px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.hotkey-button.recording {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 .button.small {
   font-size: 10px;

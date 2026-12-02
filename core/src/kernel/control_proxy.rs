@@ -344,7 +344,7 @@ async fn serve_inner(
         };
         let name = object.get("name").and_then(Value::as_str);
         if object.len() != 1
-            || name.is_none_or(|name| {
+            || name.map_or(true, |name| {
                 name.is_empty() || name.len() > 1024 || name.chars().any(char::is_control)
             })
         {

@@ -15,7 +15,7 @@ import { useFeaturesStore } from "@/stores/features";
 import { api } from "@/api";
 import { bytes, duration, plainText } from "@/utils/format";
 import { formatError } from "@/utils/error";
-import type { Notice } from "@/types";
+import type { Notice, OutboundMode } from "@/types";
 const auth = useAuthStore(),
   conn = useConnectionStore(),
   nodes = useNodesStore(),
@@ -27,6 +27,7 @@ const router = useRouter(),
   { t } = useI18n();
 const loading = ref(false),
   actionBusy = ref(false),
+  outboundBusy = ref(false),
   error = ref(""),
   notices = ref<Notice[]>([]),
   now = ref(Date.now()),
@@ -103,6 +104,14 @@ const stateDescription = computed(() =>
             ? "选择一份订阅，开启你的全新旅程。"
             : "一键连接，让世界近在眼前。",
 );
+const outboundOptions: { value: OutboundMode; label: string; hint: string }[] = [
+  { value: "rule", label: "规则", hint: "按订阅规则自动分流，该直连的直连，该代理的走代理" },
+  { value: "global", label: "全局", hint: "所有流量都走当前选中的线路" },
+  { value: "direct", label: "直连", hint: "保持连接但所有流量都不走代理，便于临时对比排查" },
+];
+const outboundHint = computed(
+  () => outboundOptions.find((o) => o.value === conn.outboundMode)?.hint ?? "",
+);
 const recommendations = computed(() =>
   [...nodes.sidebarNodes]
     .sort(
@@ -155,6 +164,25 @@ async function toggleConnection() {
     error.value = formatError(e, t);
   } finally {
     actionBusy.value = false;
+  }
+}
+async function changeOutbound(next: OutboundMode) {
+  if (outboundBusy.value || conn.isBusy || next === conn.outboundMode) return;
+  outboundBusy.value = true;
+  try {
+    const applied = await conn.setOutboundMode(next);
+    const label = outboundOptions.find((o) => o.value === next)?.label ?? "";
+    message.success(
+      applied === "needs_reconnect"
+        ? `已切换为${label}模式，并重新建立了连接`
+        : applied === "live"
+          ? `已切换为${label}模式`
+          : `已选择${label}模式，将在连接时生效`,
+    );
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    outboundBusy.value = false;
   }
 }
 async function selectNode(name: string) {
@@ -250,10 +278,27 @@ onUnmounted(() => clearInterval(timer));
             }}</span>
           </div>
         </div>
-        <button class="selected-node" @click="router.push('/nodes')">
-          <AppIcon name="globe" :size="15" /><span>{{ selected }}</span
-          ><AppIcon name="chevron" :size="13" />
-        </button>
+        <div class="hero-controls">
+          <button class="selected-node" @click="router.push('/nodes')">
+            <AppIcon name="globe" :size="15" /><span>{{ selected }}</span
+            ><AppIcon name="chevron" :size="13" />
+          </button>
+          <div class="outbound-switch" role="radiogroup" aria-label="出站模式">
+            <button
+              v-for="option in outboundOptions"
+              :key="option.value"
+              role="radio"
+              :aria-checked="conn.outboundMode === option.value"
+              :class="{ active: conn.outboundMode === option.value }"
+              :disabled="outboundBusy || conn.isBusy"
+              :title="option.hint"
+              @click="changeOutbound(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+        <p class="outbound-hint">{{ outboundHint }}</p>
       </div>
       <div class="hero-map">
         <div class="hero-map-heading">
@@ -567,6 +612,13 @@ onUnmounted(() => clearInterval(timer));
   margin-top: 3px;
   font-variant-numeric: tabular-nums;
 }
+.hero-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+}
 .selected-node {
   border: 0;
   background: #ffffff85;
@@ -577,8 +629,36 @@ onUnmounted(() => clearInterval(timer));
   gap: 8px;
   font-size: 11px;
   color: #7c6b9c;
-  margin-top: 20px;
   max-width: 100%;
+}
+.outbound-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: #ffffff85;
+}
+.outbound-switch button {
+  border: 0;
+  background: none;
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #8f80ab;
+}
+.outbound-switch button.active {
+  background: #fff;
+  color: #6f58c9;
+  font-weight: 600;
+  box-shadow: 0 2px 5px #7c64b014;
+}
+.outbound-switch button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.hero-info > .outbound-hint {
+  font-size: 10px;
+  margin: 9px 0 0;
+  max-width: 340px;
 }
 .selected-node > span {
   max-width: 245px;
@@ -996,8 +1076,16 @@ onUnmounted(() => clearInterval(timer));
 :global([data-theme="dark"]) .hero-info > p {
   color: #9f93b7;
 }
-:global([data-theme="dark"]) .selected-node {
+:global([data-theme="dark"]) .selected-node,
+:global([data-theme="dark"]) .outbound-switch {
   background: #302c43;
+}
+:global([data-theme="dark"]) .outbound-switch button {
+  color: #a79bc4;
+}
+:global([data-theme="dark"]) .outbound-switch button.active {
+  background: #45405f;
+  color: #d9cffb;
 }
 @media (min-width: 1450px) {
   .connection-hero {
@@ -1145,7 +1233,7 @@ onUnmounted(() => clearInterval(timer));
   .power-row strong {
     font-size: 12px;
   }
-  .selected-node {
+  .hero-controls {
     margin-top: 22px;
   }
   .dashboard-middle {

@@ -4,7 +4,7 @@
 
 | 目标 | 原生 runner | 产物 |
 | --- | --- | --- |
-| Apple Silicon | macos-14 | DMG、保留权限的 app.zip |
+| Apple Silicon | macos-15 | DMG、保留权限的 app.zip |
 | Intel Mac | macos-15-intel | DMG、保留权限的 app.zip |
 | Linux x86_64 | ubuntu-22.04 | deb、AppImage |
 
@@ -43,6 +43,8 @@ Linux deb/RPM 安装脚本针对 Tauri 的真实 sidecar 位置 `/usr/bin/mihomo
 AppImage 所在桌面需提供 `pkexec` / polkit 认证代理及 `setcap`（Debian/Ubuntu 的 `libcap2-bin`）。用户取消、授权超时、哈希失败或缺少工具都会明确停止 TUN，不自动切换系统代理。客户端和内核配置仍以用户身份运行，只有受保护内核文件具有 `CAP_NET_ADMIN` / `CAP_NET_BIND_SERVICE`。deb 仍是无需额外准备工具的推荐安装包。CI 未登录启动检查不会弹授权，也不能替代在实际 Linux 桌面上的首次授权和 TUN 网络验收。
 
 ## 本地与云端命令
+
+Rust 固定为 **1.98.1**（工作流里的 `RUST_TOOLCHAIN`）。较新的 Rust（实测 1.100.1，1.98.1 正常）中 Cargo 改变了构建脚本输出目录的结构，当前锁定的 tauri-build 2.6.1 仍按旧结构推算目标目录，会把 sidecar 复制到 `target/<triple>/release/build/` 下。macOS 因此在删除同名的 `build/xboard-helper` 目录时报 `Operation not permitted`；其它平台构建不报错，但内核同样被复制到错误位置，本地 `tauri dev` 可能找不到它。本地构建请用 `rustup toolchain install 1.98.1` 后加 `cargo +1.98.1`，或在仓库目录执行 `rustup override set 1.98.1`。以后升级 Tauri 时一并评估能否放开。
 
 ```sh
 python3 -m unittest discover -s scripts/tests -v

@@ -13,6 +13,8 @@ import { i18n } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 import type {
   ConnectionState,
+  OutboundApply,
+  OutboundMode,
   ProxyGroup,
   TrafficStats,
   TunnelMode,
@@ -28,6 +30,13 @@ const RECONNECT_BACKOFFS_MS = [1000, 3000, 6000];
 // side (agent 2.1). `kind` distinguishes a process that exited on its own
 // (likely a config / port-bind failure) from one that's still alive but no
 // longer responding on the control plane (likely a hang / deadlock).
+const OUTBOUND_KEY = "sufe.outboundMode";
+function savedOutboundMode(): OutboundMode {
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(OUTBOUND_KEY); } catch { /* Optional persistence. */ }
+  return saved === "global" || saved === "direct" ? saved : "rule";
+}
+
 interface KernelFailurePayload {
   kind: "exited" | "unresponsive";
   exit_code?: number;
@@ -41,6 +50,9 @@ export const useConnectionStore = defineStore("connection", () => {
   const trafficHistory = ref<Array<{ up: number; down: number }>>([]);
   const proxies = ref<ProxyGroup[]>([]);
   const mode = ref<TunnelMode>(localStorage.getItem('sufe.tunnelMode') === 'system_proxy' ? 'system_proxy' : 'tun');
+  // Routing behaviour (rule / global / direct). Like `mode`, the choice is
+  // kept locally and handed to the Rust side before the first connect.
+  const outboundMode = ref<OutboundMode>(savedOutboundMode());
   // True while the bounded auto-reconnect loop is running after a crash.
   const reconnecting = ref(false);
   // Preserve the user's selected mode through failed authorization and reconnects.
@@ -180,6 +192,15 @@ export const useConnectionStore = defineStore("connection", () => {
     if (snapshot.kind === 'disconnected') {
       await api.setTunnelMode(mode.value);
       if (!live(version)) return;
+      await api.setOutboundMode(outboundMode.value);
+      if (!live(version)) return;
+    } else {
+      // The webview was reloaded over a live kernel: the Rust side knows the
+      // mode that is actually in effect.
+      try {
+        const current = await api.outboundMode();
+        if (live(version)) outboundMode.value = current;
+      } catch { /* Keep the locally saved choice. */ }
       const savedGuard = localStorage.getItem('sufe.proxyGuard');
       if (savedGuard !== null) await api.setProxyGuardEnabled(savedGuard !== '0');
     }
@@ -266,6 +287,27 @@ export const useConnectionStore = defineStore("connection", () => {
       await disconnect();
       if (version === generation && auth.session) await connect();
     }
+  }
+
+  // Returns how the change was applied so callers can word their feedback.
+  // Behind the privileged helper (TUN on Windows/macOS) the running kernel
+  // cannot be re-configured in place, so the store reconnects instead.
+  async function setOutboundMode(next: OutboundMode): Promise<OutboundApply | undefined> {
+    if (!auth.session) return;
+    const version = generation;
+    if (cleanup) await cleanup;
+    if (version !== generation || !auth.session) return;
+    const applied = await api.setOutboundMode(next);
+    if (version !== generation || !auth.session) return;
+    outboundMode.value = next;
+    try { localStorage.setItem(OUTBOUND_KEY, next); } catch { /* Optional persistence. */ }
+    if (applied === 'needs_reconnect' && isConnected.value) {
+      await disconnect();
+      if (version === generation && auth.session) await connect();
+    } else if (applied === 'live') {
+      await refreshProxies();
+    }
+    return applied;
   }
 
   async function refreshProxies() {
@@ -368,6 +410,7 @@ export const useConnectionStore = defineStore("connection", () => {
     reconnecting,
     proxies,
     mode,
+    outboundMode,
     requestedMode,
     lastKernelLog,
     primaryGroup,
@@ -381,6 +424,7 @@ export const useConnectionStore = defineStore("connection", () => {
     connect,
     disconnect,
     setMode,
+    setOutboundMode,
     refreshProxies,
     selectProxy,
     dispose,

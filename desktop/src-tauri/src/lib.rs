@@ -6,14 +6,16 @@
 mod commands;
 mod config;
 mod error;
-#[cfg(target_os = "linux")]
-mod linux_launcher;
 #[cfg(target_os = "macos")]
 mod helper_install;
+mod hotkeys;
+#[cfg(target_os = "linux")]
+mod linux_launcher;
 mod persistence;
 mod state;
 #[cfg(target_os = "windows")]
 mod svc_install;
+mod tray;
 
 pub use error::CommandError;
 pub use state::AppState;
@@ -21,8 +23,6 @@ pub use state::AppState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use xboard_core::storage::KeyringStore;
@@ -30,6 +30,10 @@ use xboard_core::storage::SecureStore;
 
 use crate::commands::session::SECURE_SERVICE;
 use crate::persistence::Persistence;
+
+/// Argument the OS login item passes so a start-at-login launch can be told
+/// apart from the user opening the app themselves.
+const AUTOSTART_ARG: &str = "--autostart";
 
 /// Entry point invoked by `main.rs` (and, on mobile, by the platform shim).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -47,7 +51,19 @@ pub fn run() {
     let qr_for_run = quit_requested.clone();
     let qr_for_setup = quit_requested.clone();
 
-    let mut builder = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // Must be the first plugin: a second launch hands over to the running
+    // copy and exits before anything else (kernel, tray, proxy) is touched.
+    // Two copies would otherwise fight over the system proxy and TUN device.
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(app);
+        }));
+    }
+
+    builder = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
@@ -59,11 +75,17 @@ pub fn run() {
     {
         builder = builder
             .plugin(tauri_plugin_deep_link::init())
-            .plugin(tauri_plugin_updater::Builder::new().build());
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec![AUTOSTART_ARG]),
+            ))
+            .plugin(hotkeys::plugin());
     }
 
     let app = builder
         .manage(app_state)
+        .manage(hotkeys::HotkeyState::default())
         .setup(move |app| {
             // Backend URL is fixed at build time (see `config.rs`). Wire up
             // the HttpClient eagerly so the frontend can call any auth/user
@@ -104,98 +126,27 @@ pub fn run() {
             // Stream kernel logs to the frontend Logs page as `connection://log`.
             spawn_log_forwarder(app.handle().clone());
 
-            // System tray with quick connect / disconnect / mode controls.
-            // Tray actions emit `tray://*` events that the frontend store
-            // handles, so all the auth / kernel-readiness logic lives in one
-            // place (the Pinia connection store) instead of being duplicated
-            // here. The tooltip is kept live by `spawn_state_forwarder`.
-            let connect_item = MenuItem::with_id(app, "tray-connect", "连接", true, None::<&str>)?;
-            let disconnect_item =
-                MenuItem::with_id(app, "tray-disconnect", "断开", true, None::<&str>)?;
-            let mode_tun_item = MenuItem::with_id(
-                app,
-                "tray-mode-tun",
-                "TUN 模式",
-                cfg!(target_os = "linux")
-                    || xboard_core::kernel::launcher::PRIVILEGED_LAUNCH_ENABLED,
-                None::<&str>,
-            )?;
-            let mode_sys_item = MenuItem::with_id(
-                app,
-                "tray-mode-sysproxy",
-                "系统代理模式",
-                true,
-                None::<&str>,
-            )?;
-            let logs_item = MenuItem::with_id(app, "tray-logs", "实时日志", true, None::<&str>)?;
-            let show_item = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "tray-quit", "退出 Sufe", true, None::<&str>)?;
-            let sep1 = PredefinedMenuItem::separator(app)?;
-            let sep2 = PredefinedMenuItem::separator(app)?;
-            let sep3 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &connect_item,
-                    &disconnect_item,
-                    &sep1,
-                    &mode_tun_item,
-                    &mode_sys_item,
-                    &sep2,
-                    &logs_item,
-                    &show_item,
-                    &sep3,
-                    &quit_item,
-                ],
-            )?;
-            let qr_for_menu = qr_for_setup.clone();
-            let _tray = TrayIconBuilder::with_id("xboard-main")
-                .icon(
-                    app.default_window_icon()
-                        .cloned()
-                        .expect("default window icon should be configured"),
-                )
-                .tooltip("Sufe — 未连接")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "tray-connect" => {
-                        let _ = app.emit("tray://connect", ());
-                    }
-                    "tray-disconnect" => {
-                        let _ = app.emit("tray://disconnect", ());
-                    }
-                    "tray-mode-tun" => {
-                        let _ = app.emit("tray://set-mode", "tun");
-                    }
-                    "tray-mode-sysproxy" => {
-                        let _ = app.emit("tray://set-mode", "system_proxy");
-                    }
-                    "tray-logs" => {
-                        show_main_window(app);
-                        let _ = app.emit("tray://open-logs", ());
-                    }
-                    "tray-show" => show_main_window(app),
-                    "tray-quit" => {
-                        qr_for_menu.store(true, Ordering::SeqCst);
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    // Left-click toggles the main window — same idiom as the
-                    // Tauri 2 docs example. Right-click is reserved for the
-                    // platform's native menu (handled by Tauri).
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
-                .build(app)?;
+            // Saved global shortcuts (none by default).
+            hotkeys::restore(app.handle());
+
+            // System tray with quick connect / disconnect / mode / node
+            // controls. Tray actions emit `tray://*` events that the frontend
+            // store handles, so all the auth / kernel-readiness logic lives in
+            // one place (the Pinia connection store) instead of being
+            // duplicated here.
+            tray::install(app.handle(), qr_for_setup.clone())?;
+
+            // The window is created hidden (see tauri.conf.json). Show it now
+            // unless the OS started us at login and the user asked for a
+            // quiet start, in which case the app waits in the tray.
+            let launched_at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+            let silent_start = app
+                .try_state::<AppState>()
+                .and_then(|state| state.snapshot_persistence())
+                .is_some_and(|p| p.desktop().silent_start);
+            if !(launched_at_login && silent_start) {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(move |window, event| match event {
@@ -248,6 +199,8 @@ pub fn run() {
             commands::connection::disconnect,
             commands::connection::connection_state,
             commands::connection::set_tunnel_mode,
+            commands::connection::set_outbound_mode,
+            commands::connection::outbound_mode,
             commands::connection::proxies,
             commands::connection::select_proxy,
             commands::connection::latency_test,
@@ -284,6 +237,12 @@ pub fn run() {
             commands::ticket::reply_ticket,
             commands::ticket::close_ticket,
             commands::ticket::save_ticket,
+            commands::desktop::launch_settings,
+            commands::desktop::set_autostart,
+            commands::desktop::set_silent_start,
+            commands::desktop::hotkeys,
+            commands::desktop::set_hotkey,
+            commands::desktop::update_tray,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -317,11 +276,27 @@ fn cleanup_kernel(app: &tauri::AppHandle) {
 /// Bring the main window to the foreground. Used by both the tray menu
 /// "Show" action and left-clicking the tray icon. Idempotent — calling on
 /// an already-visible window just refocuses it.
-fn show_main_window(app: &tauri::AppHandle) {
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+/// Global-shortcut behaviour: hide the window when it is in front, bring it
+/// forward otherwise (hidden, minimized or behind another window).
+pub(crate) fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let in_front = window.is_visible().unwrap_or(false)
+        && !window.is_minimized().unwrap_or(false)
+        && window.is_focused().unwrap_or(false);
+    if in_front {
+        let _ = window.hide();
+    } else {
+        show_main_window(app);
     }
 }
 
@@ -351,35 +326,14 @@ fn spawn_state_forwarder(app: tauri::AppHandle) {
         // seed the tray tooltip.
         let initial = manager.state();
         let _ = app.emit("xboard://connection-state", initial.clone());
-        update_tray_tooltip(&app, &initial);
+        tray::set_connection_state(&app, &initial);
 
         let mut stream = manager.subscribe_state();
         while let Some(next) = stream.next().await {
             let _ = app.emit("xboard://connection-state", next.clone());
-            update_tray_tooltip(&app, &next);
+            tray::set_connection_state(&app, &next);
         }
     });
-}
-
-/// Reflect the live connection state in the tray tooltip so the user can read
-/// it without opening the window.
-fn update_tray_tooltip(app: &tauri::AppHandle, state: &xboard_core::kernel::ConnectionState) {
-    use xboard_core::kernel::{ConnectionState, TunnelMode};
-    let label = match state {
-        ConnectionState::Disconnected => "未连接".to_string(),
-        ConnectionState::Connecting { .. } => "连接中…".to_string(),
-        ConnectionState::Connected { mode, .. } => {
-            let m = match mode {
-                TunnelMode::Tun => "TUN",
-                TunnelMode::SystemProxy => "系统代理",
-            };
-            format!("已连接 · {m}")
-        }
-        ConnectionState::Error { .. } => "连接错误".to_string(),
-    };
-    if let Some(tray) = app.tray_by_id("xboard-main") {
-        let _ = tray.set_tooltip(Some(&format!("Sufe — {label}")));
-    }
 }
 
 /// Background task: same shape as [`spawn_state_forwarder`] but pumping

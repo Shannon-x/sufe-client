@@ -69,9 +69,19 @@ pub async fn kernel_health(
     #[cfg(target_os = "linux")]
     let (helper_present, helper_path) = {
         let bundled = mihomo_path.clone();
-        let ready = tokio::task::spawn_blocking(move || crate::linux_launcher::ready_kernel(&bundled))
-            .await.unwrap_or(None);
-        (Some(ready.is_some()), Some(ready.unwrap_or_else(|| PathBuf::from(crate::linux_launcher::MANAGED_KERNEL)).display().to_string()))
+        let ready =
+            tokio::task::spawn_blocking(move || crate::linux_launcher::ready_kernel(&bundled))
+                .await
+                .unwrap_or(None);
+        (
+            Some(ready.is_some()),
+            Some(
+                ready
+                    .unwrap_or_else(|| PathBuf::from(crate::linux_launcher::MANAGED_KERNEL))
+                    .display()
+                    .to_string(),
+            ),
+        )
     };
     // Windows: SCM lookup. `is_registered` is sync, so push it off the
     // tauri thread; failure to query is treated as "not present" so the UI

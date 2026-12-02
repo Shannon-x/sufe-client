@@ -45,7 +45,10 @@ use super::launcher::{
 };
 use crate::error::{Result, XboardError};
 use crate::profile::custom_rules::{apply_custom_rules, validate_rules, CustomRule};
-use crate::profile::{patch_mihomo_with_tun_fd, ProfileFetcher, TunnelMode as ProfileTunnelMode};
+use crate::profile::{
+    apply_outbound_mode, patch_mihomo_with_tun_fd, OutboundMode, ProfileFetcher,
+    TunnelMode as ProfileTunnelMode, GLOBAL_GROUP,
+};
 use crate::tunnel::{ProxyEndpoint, SystemProxySetter};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -109,6 +112,19 @@ impl From<TunnelMode> for ProfileTunnelMode {
             TunnelMode::SystemProxy => ProfileTunnelMode::SystemProxy,
         }
     }
+}
+
+/// Outcome of [`KernelManager::set_outbound_mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboundApply {
+    /// No kernel is running; the choice takes effect on the next connect.
+    Stored,
+    /// The running kernel switched in place.
+    Live,
+    /// The running kernel cannot switch in place (its control plane is the
+    /// restricted privileged gateway). The caller reconnects to apply.
+    NeedsReconnect,
 }
 
 /// Steps inside `Connecting`. Strings are stable enough for the UI to
@@ -197,6 +213,10 @@ pub struct KernelManager {
     /// republishes as `connection://kernel-failure` etc.
     health: broadcast::Sender<KernelHealthEvent>,
     requested_mode: RwLock<TunnelMode>,
+    /// User-chosen routing behaviour (rule / global / direct). Written into
+    /// the profile on every connect and, where the control plane allows it,
+    /// patched into the running kernel.
+    outbound_mode: RwLock<OutboundMode>,
     primary_group: RwLock<Option<String>>,
     /// Live launch handle while connected. Taken on disconnect and handed
     /// back to `launcher.stop`. `Arc` so the supervisor can reap it on crash.
@@ -275,6 +295,7 @@ impl KernelManager {
             listeners,
             health,
             requested_mode: RwLock::new(TunnelMode::default()),
+            outbound_mode: RwLock::new(OutboundMode::default()),
             primary_group: RwLock::new(None),
             handle: Arc::new(RwLock::new(None)),
             supervisor_task: parking_lot::Mutex::new(None),
@@ -401,6 +422,60 @@ impl KernelManager {
     /// disconnect+connect itself if the manager is currently `Connected`.
     pub fn set_requested_mode(&self, mode: TunnelMode) {
         *self.requested_mode.write() = mode;
+    }
+
+    pub fn outbound_mode(&self) -> OutboundMode {
+        *self.outbound_mode.read()
+    }
+
+    /// Remember the outbound mode for the next connect without touching a
+    /// running kernel. Used to seed a freshly created manager.
+    pub fn set_requested_outbound_mode(&self, mode: OutboundMode) {
+        *self.outbound_mode.write() = mode;
+    }
+
+    /// Change the outbound mode. Always remembers the choice for the next
+    /// connect; when a kernel is running it also tries to switch in place.
+    pub async fn set_outbound_mode(&self, mode: OutboundMode) -> OutboundApply {
+        *self.outbound_mode.write() = mode;
+        if !matches!(*self.state.read(), ConnectionState::Connected { .. }) {
+            return OutboundApply::Stored;
+        }
+        match self.driver.set_outbound_mode(mode.as_str()).await {
+            Ok(()) => {
+                self.align_global_group(mode).await;
+                // Same reasoning as `select_proxy`: a mode switch only affects
+                // new flows, so drop the existing ones to re-route them now.
+                let _ = self.driver.close_all_connections().await;
+                OutboundApply::Live
+            }
+            Err(e) => {
+                tracing::info!(
+                    mode = mode.as_str(),
+                    "live outbound switch unavailable: {e}"
+                );
+                OutboundApply::NeedsReconnect
+            }
+        }
+    }
+
+    /// In global mode mihomo routes everything through its built-in `GLOBAL`
+    /// selector, whose initial choice may be `DIRECT`. Point it at the
+    /// subscription's primary group so "global" means "everything through the
+    /// node I picked" and the node list keeps working unchanged. Best-effort.
+    async fn align_global_group(&self, mode: OutboundMode) {
+        if mode != OutboundMode::Global {
+            return;
+        }
+        let Some(primary) = self.primary_group.read().clone() else {
+            return;
+        };
+        if primary == GLOBAL_GROUP {
+            return;
+        }
+        if let Err(e) = self.driver.select_proxy(GLOBAL_GROUP, &primary).await {
+            tracing::warn!("could not point GLOBAL at {primary}: {e}");
+        }
     }
 
     pub async fn proxies(&self) -> Result<Vec<ProxyGroup>> {
@@ -638,14 +713,23 @@ impl KernelManager {
             Ok(yaml) => yaml,
             Err(e) => return self.fail(final_mode, format!("自定义规则无效：{e}")),
         };
+        // Last write wins: the user's outbound mode overrides whatever the
+        // subscription (or the default-rules injection) put in `mode`.
+        let outbound = self.outbound_mode();
+        let patched = match apply_outbound_mode(&patched, outbound) {
+            Ok(yaml) => yaml,
+            Err(e) => return self.fail(final_mode, format!("apply outbound mode: {e}")),
+        };
         let cfg_path = self.work_dir.join("config.yaml");
         let log_path = self.work_dir.join("mihomo.log");
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let write_result = {
             let work_dir = self.work_dir.clone();
-            tokio::task::spawn_blocking(move || private_config::write(&work_dir, patched.as_bytes()))
-                .await
-                .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+            tokio::task::spawn_blocking(move || {
+                private_config::write(&work_dir, patched.as_bytes())
+            })
+            .await
+            .unwrap_or_else(|error| Err(std::io::Error::other(error)))
         };
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let write_result = tokio::fs::write(&cfg_path, &patched).await;
@@ -713,6 +797,7 @@ impl KernelManager {
         // Remember the secret so the supervisor's /version heartbeat can
         // authenticate. Cleared in disconnect().
         *self.controller_secret.write() = Some(session_secret);
+        self.align_global_group(outbound).await;
 
         // Phase F: settle. For TUN, give mihomo a beat to install routes
         // before we declare success.
@@ -1660,5 +1745,136 @@ mod tests {
             "expected exactly one Unresponsive: {events:?}"
         );
         assert!(matches!(events[0], KernelHealthEvent::Unresponsive { .. }));
+    }
+
+    /// Records control-plane calls so outbound-mode behaviour can be checked
+    /// without a real kernel.
+    #[derive(Debug, Default)]
+    struct RecordingDriver {
+        refuse_mode_switch: bool,
+        calls: parking_lot::Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl KernelDriver for RecordingDriver {
+        fn kind(&self) -> super::super::driver::KernelKind {
+            super::super::driver::KernelKind::Mihomo
+        }
+        async fn version(&self) -> Result<String> {
+            Ok("test".into())
+        }
+        async fn start(&self, _: &KernelConfig) -> Result<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn reload(&self, _: &KernelConfig) -> Result<()> {
+            Ok(())
+        }
+        async fn is_running(&self) -> bool {
+            true
+        }
+        async fn proxies(&self) -> Result<Vec<ProxyGroup>> {
+            Ok(Vec::new())
+        }
+        async fn select_proxy(&self, group: &str, name: &str) -> Result<()> {
+            self.calls.lock().push(format!("select {group} -> {name}"));
+            Ok(())
+        }
+        async fn latency_test(&self, _: &str, _: &str, _: u32) -> Result<u32> {
+            Ok(1)
+        }
+        async fn traffic(&self) -> Result<TrafficStats> {
+            Ok(TrafficStats::default())
+        }
+        fn log_stream(&self) -> BoxStream<'static, LogLine> {
+            futures::stream::empty().boxed()
+        }
+        async fn close_all_connections(&self) -> Result<()> {
+            self.calls.lock().push("flush".into());
+            Ok(())
+        }
+        async fn set_outbound_mode(&self, mode: &str) -> Result<()> {
+            if self.refuse_mode_switch {
+                return Err(XboardError::Kernel("403 Forbidden".into()));
+            }
+            self.calls.lock().push(format!("mode {mode}"));
+            Ok(())
+        }
+    }
+
+    fn outbound_test_manager(driver: Arc<RecordingDriver>) -> KernelManager {
+        let dir = std::env::temp_dir().join(format!("sufe-outbound-{}", uuid::Uuid::new_v4()));
+        KernelManager::new(
+            driver,
+            Arc::new(super::super::launcher::DirectLauncher::new()),
+            None,
+            ProfileFetcher::new(
+                crate::api::HttpClient::new("https://example.invalid", "zh-CN").unwrap(),
+                dir.join("cache"),
+            ),
+            dir.join("mihomo"),
+            dir,
+        )
+    }
+
+    fn mark_connected(manager: &KernelManager) {
+        *manager.state.write() = ConnectionState::Connected {
+            since: Utc::now(),
+            mode: TunnelMode::SystemProxy,
+            mixed_port: 7890,
+        };
+    }
+
+    #[tokio::test]
+    async fn outbound_mode_is_only_stored_while_disconnected() {
+        let driver = Arc::new(RecordingDriver::default());
+        let manager = outbound_test_manager(driver.clone());
+        assert_eq!(manager.outbound_mode(), OutboundMode::Rule);
+        assert_eq!(
+            manager.set_outbound_mode(OutboundMode::Direct).await,
+            OutboundApply::Stored
+        );
+        assert_eq!(manager.outbound_mode(), OutboundMode::Direct);
+        assert!(driver.calls.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_global_switch_points_global_at_primary_group_and_flushes() {
+        let driver = Arc::new(RecordingDriver::default());
+        let manager = outbound_test_manager(driver.clone());
+        *manager.primary_group.write() = Some("节点选择".into());
+        mark_connected(&manager);
+        assert_eq!(
+            manager.set_outbound_mode(OutboundMode::Global).await,
+            OutboundApply::Live
+        );
+        assert_eq!(
+            *driver.calls.lock(),
+            vec!["mode global", "select GLOBAL -> 节点选择", "flush"]
+        );
+        driver.calls.lock().clear();
+        assert_eq!(
+            manager.set_outbound_mode(OutboundMode::Rule).await,
+            OutboundApply::Live
+        );
+        assert_eq!(*driver.calls.lock(), vec!["mode rule", "flush"]);
+    }
+
+    #[tokio::test]
+    async fn refused_live_switch_keeps_choice_and_asks_for_reconnect() {
+        let driver = Arc::new(RecordingDriver {
+            refuse_mode_switch: true,
+            ..Default::default()
+        });
+        let manager = outbound_test_manager(driver.clone());
+        mark_connected(&manager);
+        assert_eq!(
+            manager.set_outbound_mode(OutboundMode::Global).await,
+            OutboundApply::NeedsReconnect
+        );
+        assert_eq!(manager.outbound_mode(), OutboundMode::Global);
+        assert!(driver.calls.lock().is_empty());
     }
 }

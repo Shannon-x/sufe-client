@@ -59,6 +59,7 @@ npm run build
 - [部署与构建](SETUP.md)
 - [加密配置与真实接口](docs/client-deployment.md)
 - [交付范围和验证记录](docs/delivery-status.md)
+- [Linux 桌面版测试指南](docs/DESKTOP-LINUX-TESTING.md)
 - [移动端共享接口](docs/mobile-ffi-contract.md)
 - [移动验证码配置与验收](docs/mobile-captcha.md)
 - [固定下载哈希与来源](ci/checksums/README.md)
