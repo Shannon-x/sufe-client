@@ -56,7 +56,11 @@ impl MihomoDriver {
             // No global timeout: /traffic and /logs are long-lived chunked
             // streams. Per-call timeouts are applied in the methods that
             // use this client.
-            http: Client::builder().build().expect("reqwest client"),
+            http: Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("reqwest client"),
             log_tx,
             log_task: Mutex::new(None),
         }
@@ -579,6 +583,31 @@ impl KernelDriver for MihomoDriver {
                 proxy: r.proxy,
             })
             .collect())
+    }
+
+    async fn set_outbound_mode(&self, mode: &str) -> Result<()> {
+        if !self.is_running().await {
+            return Err(XboardError::KernelNotRunning);
+        }
+        let resp = self
+            .with_auth(
+                self.http
+                    .patch(self.controller_url("/configs"))
+                    .json(&serde_json::json!({ "mode": mode })),
+            )
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            Ok(())
+        } else {
+            // The privileged control gateway deliberately refuses `/configs`
+            // writes; the manager treats this as "reconnect to apply".
+            Err(XboardError::Kernel(format!(
+                "set_outbound_mode({mode}) refused: {status}"
+            )))
+        }
     }
 }
 

@@ -15,6 +15,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Rust is pinned: newer Cargo (seen in 1.100.1) keeps build-script output in a new
+  # directory layout, and the locked tauri-build 2.6.1 then copies sidecars
+  # into the wrong place (macOS stops with "Operation not permitted").
+  # Raise this together with a Tauri upgrade; see docs/DESKTOP-NATIVE-BUILDS.md.
+  RUST_TOOLCHAIN: '1.98.1'
+
 jobs:
   # ---------- Rust core / svc / helper ----------
   rust:
@@ -32,8 +39,9 @@ jobs:
             pkg-config
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy, rustfmt
 
       - name: Cache cargo
@@ -72,8 +80,9 @@ jobs:
             pkg-config
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy
 
       - name: Cache cargo
@@ -85,7 +94,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
@@ -99,7 +108,7 @@ jobs:
       # Vite output dir even for a clippy-only pass.
       - name: Fetch mihomo Linux sidecar
         env:
-          MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.18.7' }}
+          MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.19.30' }}
         run: bash ci/scripts/install-mihomo-sidecar.sh "${MIHOMO_VERSION}"
 
       # `npm run build` is `vue-tsc --noEmit && vite build` so it doubles as
@@ -130,8 +139,9 @@ jobs:
             pkg-config
 
       - name: Install Rust toolchain (Android targets)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Cache cargo
@@ -140,8 +150,8 @@ jobs:
           workspaces: '. -> target'
           shared-key: ci-android
 
-      - name: Install cargo-ndk + uniffi-bindgen
-        run: cargo install cargo-ndk uniffi-bindgen-cli --locked || true
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -151,6 +161,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default also asks for the legacy `tools` package,
+          # which current SDK repositories no longer carry, so sdkmanager
+          # exits with "Failed to find package 'tools'".
+          packages: platform-tools
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -170,7 +185,7 @@ jobs:
 
       - name: Fetch mihomo Android binaries
         env:
-          MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.18.7' }}
+          MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.19.30' }}
         run: bash ci/scripts/install-mihomo-android.sh "${MIHOMO_VERSION}"
 
       - name: gradle lint + detekt + assembleDebug

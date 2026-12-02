@@ -174,4 +174,11 @@ pub trait KernelDriver: Send + Sync {
     async fn rules(&self) -> Result<Vec<RuleItem>> {
         Ok(Vec::new())
     }
+
+    /// Switch the outbound mode (`rule` / `global` / `direct`) on the live
+    /// kernel without a restart. Drivers (or restricted control gateways)
+    /// that cannot do this return an error and the caller reconnects.
+    async fn set_outbound_mode(&self, _mode: &str) -> Result<()> {
+        Err(XboardError::NotImplemented("set_outbound_mode"))
+    }
 }
