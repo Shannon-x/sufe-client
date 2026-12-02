@@ -4,7 +4,7 @@
 
 | 目标 | 原生 runner | 产物 |
 | --- | --- | --- |
-| Apple Silicon | macos-14 | DMG、保留权限的 app.zip |
+| Apple Silicon | macos-15 | DMG、保留权限的 app.zip |
 | Intel Mac | macos-15-intel | DMG、保留权限的 app.zip |
 | Linux x86_64 | ubuntu-22.04 | deb、AppImage |
 
