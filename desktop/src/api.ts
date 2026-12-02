@@ -6,13 +6,18 @@ import type {
   CouponCheckResult,
   RuleItem,
   HelperStatus,
+  HotkeyAction,
+  HotkeyBinding,
   KernelHealth,
   KernelVersion,
+  LaunchSettings,
   LoginSummary,
   NodeGeo,
   NodePreview,
   Notice,
   Order,
+  OutboundApply,
+  OutboundMode,
   PaymentMethod,
   Plan,
   ProxyGroup,
@@ -21,6 +26,7 @@ import type {
   Ticket,
   TicketDetail,
   TrafficStats,
+  TraySnapshot,
   TunnelMode,
   UserInfo,
 } from "./types";
@@ -83,6 +89,9 @@ export const api = {
   connectionState: () => invoke<ConnectionState>("connection_state"),
   setTunnelMode: (mode: TunnelMode) =>
     invoke<void>("set_tunnel_mode", { mode }),
+  setOutboundMode: (mode: OutboundMode) =>
+    invoke<OutboundApply>("set_outbound_mode", { mode }),
+  outboundMode: () => invoke<OutboundMode>("outbound_mode"),
   proxies: () => invoke<ProxyGroup[]>("proxies"),
   selectProxy: (group: string, name: string) =>
     invoke<void>("select_proxy", { group, name }),
@@ -121,6 +130,19 @@ export const api = {
   helperStatus: () => invoke<HelperStatus>("helper_status"),
   helperInstall: () => invoke<void>("helper_install"),
   helperUninstall: () => invoke<void>("helper_uninstall"),
+
+  // Desktop shell: start at login, quiet start, global shortcuts, tray.
+  launchSettings: () => invoke<LaunchSettings>("launch_settings"),
+  setAutostart: (enabled: boolean) =>
+    invoke<LaunchSettings>("set_autostart", { enabled }),
+  setSilentStart: (enabled: boolean) =>
+    invoke<LaunchSettings>("set_silent_start", { enabled }),
+  hotkeys: () => invoke<HotkeyBinding[]>("hotkeys"),
+  // `accelerator: null` clears the binding.
+  setHotkey: (action: HotkeyAction, accelerator: string | null) =>
+    invoke<HotkeyBinding[]>("set_hotkey", { action, accelerator }),
+  updateTray: (snapshot: TraySnapshot) =>
+    invoke<void>("update_tray", { snapshot }),
 
   // User center — read-only surfaces.
   fetchNotices: () => invoke<Notice[]>("fetch_notices"),

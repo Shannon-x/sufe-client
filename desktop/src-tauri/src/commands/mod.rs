@@ -8,6 +8,7 @@ pub mod auth;
 pub mod billing;
 pub mod connection;
 pub mod custom_rules;
+pub mod desktop;
 pub mod guest;
 pub mod helper;
 pub mod kernel;

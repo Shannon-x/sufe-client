@@ -45,6 +45,13 @@ tauri-plugin-process = "2"
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-deep-link = "2"
+# Desktop conveniences: one running copy, start at login, global hotkeys.
+# Pinned to the last series that builds against the locked Tauri 2.11; the
+# next minor of each plugin requires Tauri 2.12+. Lift these together with a
+# deliberate Tauri upgrade.
+tauri-plugin-single-instance = "~2.4.5"
+tauri-plugin-autostart = "~2.5.1"
+tauri-plugin-global-shortcut = "~2.3.2"
 
 # Windows-only: SCM querying + UAC elevation for the xboard-svc install flow.
 # The `svc_install` module handles all of this; nothing else in the desktop

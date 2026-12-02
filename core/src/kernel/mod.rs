@@ -3,16 +3,17 @@
 //! UI code interacts only with [`KernelDriver`]; specific kernels (mihomo,
 //! xray, ...) are drop-in implementations that satisfy the trait.
 
-pub mod driver;
 pub mod control_proxy;
+pub mod driver;
 pub mod ipc;
-#[cfg(windows)]
-pub mod windows_pipe;
 pub mod launcher;
 pub mod manager;
 pub mod mihomo;
+#[cfg(windows)]
+pub mod windows_pipe;
 pub mod xray;
 
+pub use crate::profile::OutboundMode;
 pub use driver::{
     ConnectionItem, KernelConfig, KernelDriver, KernelKind, LogLine, ProxyGroup, RuleItem,
     TrafficStats,
@@ -20,7 +21,9 @@ pub use driver::{
 pub use launcher::{
     DirectLauncher, KernelFailure, KernelLauncher, KernelSpawnSpec, LaunchHandle, LauncherError,
 };
-pub use manager::{ConnectStage, ConnectionState, KernelHealthEvent, KernelManager, TunnelMode};
+pub use manager::{
+    ConnectStage, ConnectionState, KernelHealthEvent, KernelManager, OutboundApply, TunnelMode,
+};
 pub use mihomo::MihomoDriver;
 pub use xray::XrayDriver;
 

@@ -13,7 +13,8 @@ use tauri::{AppHandle, Manager, State};
 use tokio::net::lookup_host;
 use tokio::time::{sleep, Duration};
 use xboard_core::kernel::{
-    ConnectionItem, ConnectionState, ProxyGroup, RuleItem, TrafficStats, TunnelMode,
+    ConnectionItem, ConnectionState, OutboundApply, OutboundMode, ProxyGroup, RuleItem,
+    TrafficStats, TunnelMode,
 };
 
 use crate::error::{CommandError, CommandResult};
@@ -115,6 +116,35 @@ pub fn set_tunnel_mode(state: State<'_, AppState>, mode: TunnelMode) -> CommandR
         manager.set_requested_mode(mode);
     }
     Ok(())
+}
+
+/// Choose how traffic is routed: by the subscription's rules, all through
+/// the selected node, or all direct. The answer tells the UI whether the
+/// change is already live or needs a reconnect (privileged TUN on
+/// Windows/macOS, where the UI may not rewrite the running kernel's config).
+#[tauri::command]
+pub async fn set_outbound_mode(
+    state: State<'_, AppState>,
+    mode: OutboundMode,
+) -> CommandResult<OutboundApply> {
+    let _operation = state
+        .connection_lock
+        .try_lock()
+        .map_err(|_| CommandError::new("connection_busy", "连接状态正在更新，请稍后重试"))?;
+    *state.outbound_mode.write() = mode;
+    match state.kernel.get().cloned() {
+        Some(manager) => Ok(manager.set_outbound_mode(mode).await),
+        None => Ok(OutboundApply::Stored),
+    }
+}
+
+#[tauri::command]
+pub fn outbound_mode(state: State<'_, AppState>) -> CommandResult<OutboundMode> {
+    Ok(state
+        .kernel
+        .get()
+        .map(|m| m.outbound_mode())
+        .unwrap_or_else(|| *state.outbound_mode.read()))
 }
 
 #[tauri::command]

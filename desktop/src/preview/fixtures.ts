@@ -14,7 +14,20 @@ let connection: ConnectionState = { kind: "disconnected" };
 let selected = names[0];
 let tick = 0;
 let mode = "system_proxy";
+let outbound = "rule";
+let launch = { supported: true, autostart: false, silent_start: false };
+let hotkeys: { action: string; accelerator: string | null; active: boolean }[] =
+  [
+    { action: "toggle_connection", accelerator: null, active: false },
+    { action: "toggle_window", accelerator: null, active: false },
+  ];
 let customRules: unknown[] = [];
+// Lets a browser test stand in for the operator adding a line to the plan
+// while the client is running (subscription auto-update).
+const addedNodes = () => {
+  const extra = sessionStorage.getItem("sufe.preview.addedNode");
+  return extra ? [extra] : [];
+};
 const emit = (name: string, detail: unknown) =>
   window.dispatchEvent(new CustomEvent(name, { detail }));
 export const plans: Plan[] = [
@@ -119,7 +132,7 @@ export async function previewInvoke(
       transport_mode: "preview",
       api_candidates: 0,
     },
-    preview_subscribe_nodes: names.map((name, i) => ({
+    preview_subscribe_nodes: [...names, ...addedNodes()].map((name, i) => ({
       name,
       kind: i % 3 === 0 ? "hysteria2" : "trojan",
       server: `preview-${i}.invalid`,
@@ -183,6 +196,9 @@ export async function previewInvoke(
     app_version: "0.1.0",
     core_version: "0.1.0",
     proxy_guard_enabled: true,
+    outbound_mode: outbound,
+    launch_settings: launch,
+    hotkeys,
     kernel_version: {
       version: null,
       raw: "预览模式不运行内核",
@@ -245,6 +261,28 @@ export async function previewInvoke(
     return;
   }
   if (command === "set_proxy_guard_enabled") return;
+  if (command === "set_outbound_mode") {
+    outbound = String(args.mode);
+    return connection.kind === "connected" ? "live" : "stored";
+  }
+  if (command === "set_autostart") {
+    launch = { ...launch, autostart: !!args.enabled };
+    return structuredClone(launch);
+  }
+  if (command === "set_silent_start") {
+    launch = { ...launch, silent_start: !!args.enabled };
+    return structuredClone(launch);
+  }
+  if (command === "set_hotkey") {
+    const accelerator = args.accelerator ? String(args.accelerator) : null;
+    hotkeys = hotkeys.map((binding) =>
+      binding.action === args.action
+        ? { ...binding, accelerator, active: accelerator !== null }
+        : binding,
+    );
+    return structuredClone(hotkeys);
+  }
+  if (command === "update_tray") return;
   if (command === "save_custom_rules") {
     customRules = structuredClone(args.rules as unknown[]);
     return;

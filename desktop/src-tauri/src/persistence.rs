@@ -7,6 +7,7 @@
 //! and a curious user reading the JSON shouldn't be able to assume an
 //! authenticated session.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,20 @@ use crate::error::CommandError;
 
 const PREFS_FILE: &str = "preferences.json";
 const SESSION_KEY: &str = "session";
+const DESKTOP_KEY: &str = "desktop";
+
+/// Shell-level preferences the Rust side must know before the webview has
+/// loaded: whether a login-time launch stays in the tray, and which global
+/// shortcuts to register.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopPrefs {
+    /// When the OS starts the app at login, keep the window hidden.
+    pub silent_start: bool,
+    /// Global shortcuts by action id (see `hotkeys::ACTIONS`). An action
+    /// without an entry is unbound.
+    pub hotkeys: BTreeMap<String, String>,
+}
 
 /// Cold-start hydration payload. `backend_base_url` is included so the
 /// hydrate path can detect a re-pointed backend and discard the snapshot
@@ -69,6 +84,24 @@ impl Persistence {
 
     pub fn clear_session(&self) -> Result<(), CommandError> {
         self.store.delete(SESSION_KEY);
+        self.store
+            .save()
+            .map_err(|e| CommandError::new("persistence", format!("save prefs: {e}")))
+    }
+
+    /// Missing or unreadable entries fall back to defaults so a damaged
+    /// preferences file can never stop the app from starting.
+    pub fn desktop(&self) -> DesktopPrefs {
+        self.store
+            .get(DESKTOP_KEY)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_desktop(&self, prefs: &DesktopPrefs) -> Result<(), CommandError> {
+        let v = serde_json::to_value(prefs)
+            .map_err(|e| CommandError::new("persistence", format!("serialize: {e}")))?;
+        self.store.set(DESKTOP_KEY, v);
         self.store
             .save()
             .map_err(|e| CommandError::new("persistence", format!("save prefs: {e}")))

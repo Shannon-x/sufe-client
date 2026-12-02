@@ -84,6 +84,38 @@ export interface CheckLoginResp {
 
 export type TunnelMode = "tun" | "system_proxy";
 
+// How traffic is routed once connected: by the subscription's rules, all
+// through the selected node, or all direct.
+export type OutboundMode = "rule" | "global" | "direct";
+// Answer to a mode change: remembered for the next connect, already applied
+// to the running kernel, or applied only after a reconnect.
+export type OutboundApply = "stored" | "live" | "needs_reconnect";
+
+export interface LaunchSettings {
+  supported: boolean;
+  autostart: boolean;
+  silent_start: boolean;
+}
+
+export type HotkeyAction = "toggle_connection" | "toggle_window";
+export interface HotkeyBinding {
+  action: HotkeyAction;
+  accelerator: string | null;
+  active: boolean;
+}
+
+// What the system tray menu displays; pushed by the frontend on change.
+export interface TraySnapshot {
+  signed_in: boolean;
+  connected: boolean;
+  busy: boolean;
+  tunnel_mode: TunnelMode;
+  outbound_mode: OutboundMode;
+  group: string | null;
+  nodes: string[];
+  current: string | null;
+}
+
 export type ConnectStage =
   | "fetching"
   | "elevating"
