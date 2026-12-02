@@ -7,9 +7,12 @@
 //! No kernel state is touched; the live `proxies` command keeps owning the
 //! kernel-bound view.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use tauri::State;
-use xboard_core::kernel::KernelKind;
+use xboard_core::api::SubscribeFetch;
+use xboard_core::kernel::{node_probe, KernelKind, ProxyGroup};
 use xboard_core::XboardError;
 
 use crate::error::{CommandError, CommandResult};
@@ -29,51 +32,116 @@ pub struct NodePreview {
 pub async fn preview_subscribe_nodes(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<NodePreview>> {
-    let auth = state
+    let fetch = fetch_nodes(&state).await?;
+    Ok(parse_clash_proxies(&fetch.body))
+}
+
+/// Before a connection exists, report the declared groups and inline members.
+#[tauri::command]
+pub async fn preview_subscribe_groups(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<ProxyGroup>> {
+    let fetch = fetch_nodes(&state).await?;
+    let doc: serde_yaml::Value = serde_yaml::from_slice(&fetch.body).map_err(XboardError::from)?;
+    let groups = doc.get("proxy-groups").and_then(|v| v.as_sequence());
+    Ok(groups
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let mapping = entry.as_mapping()?;
+            let name = str_field(mapping, "name")?;
+            let raw = str_field(mapping, "type")?;
+            let kind = match raw.as_str() {
+                "select" => "Selector",
+                "url-test" => "URLTest",
+                "fallback" => "Fallback",
+                "load-balance" => "LoadBalance",
+                "relay" => "Relay",
+                _ => &raw,
+            }
+            .to_owned();
+            let all = entry
+                .get("proxies")
+                .and_then(|v| v.as_sequence())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            Some(ProxyGroup {
+                name,
+                kind,
+                now: None,
+                fixed: None,
+                all,
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn offline_latency_test(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    names: Vec<String>,
+) -> CommandResult<HashMap<String, Option<u32>>> {
+    static PROBE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _running = PROBE
+        .try_lock()
+        .map_err(|_| CommandError::new("probe_busy", "A latency test is already running"))?;
+    if names.is_empty() || names.len() > node_probe::MAX_PROBE_NODES {
+        return Err(CommandError::new(
+            "invalid_batch",
+            "Invalid latency test batch",
+        ));
+    }
+    let generation = state
+        .connection_generation
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let fetch = fetch_nodes(&state).await?;
+    let binary = crate::state::resolve_mihomo_path(&app)?;
+    let cancelled = async {
+        loop {
+            if state
+                .connection_generation
+                .load(std::sync::atomic::Ordering::SeqCst)
+                != generation
+                || state.snapshot_auth().is_none()
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    };
+    tokio::select! {
+        result = node_probe::probe_subscription(&binary, &fetch.body, &names) => Ok(result?),
+        _ = cancelled => Err(CommandError::new("cancelled", "Latency test cancelled")),
+    }
+}
+
+async fn fetch_nodes(state: &AppState) -> CommandResult<SubscribeFetch> {
+    state
         .snapshot_auth()
         .ok_or_else(|| CommandError::new("unauthorized", "未登录").with_status(401))?;
-
     let client = state
         .snapshot_client()
         .ok_or_else(|| CommandError::new("not_initialized", "请先选择后端服务地址"))?;
-
-    // Re-issue the subscribe lookup — the user may have just registered and
-    // we want the freshest token even if `state.auth.subscribe_token` is
-    // stale. Falls back to the cached token if the API errors out.
-    let subscribe_url = match client.user_subscribe().await {
-        Ok(s) => s.subscribe_url,
-        Err(_) => {
-            return Err(CommandError::new(
-                "subscribe_lookup_failed",
-                "获取订阅链接失败，稍后重试",
-            ));
-        }
-    };
-    let _ = &auth; // keep the unauthorized guard above without clippy whining
-
-    let fetch = match client
+    let subscribe_url = client
+        .user_subscribe()
+        .await
+        .map_err(|_| CommandError::new("subscribe_lookup_failed", "获取订阅链接失败，稍后重试"))?
+        .subscribe_url;
+    match client
         .fetch_subscribe(&subscribe_url, KernelKind::Mihomo.flag(), None)
         .await
     {
-        Ok(f) => f,
-        // Expired / suspended / out-of-traffic account: tell the UI so the
-        // node rail can show a "renew your plan" affordance instead of a
-        // generic empty state.
-        Err(XboardError::SubscriptionUnavailable { status }) => {
-            return Err(CommandError::new(
-                "subscription_unavailable",
-                "订阅当前不可用——套餐可能已到期或流量耗尽，请续费后重试",
-            )
-            .with_status(status));
-        }
-        Err(e) => return Err(CommandError::new("subscribe_fetch", e.to_string())),
-    };
-
-    if fetch.body.is_empty() {
-        return Ok(Vec::new());
+        Ok(fetch) => Ok(fetch),
+        Err(XboardError::SubscriptionUnavailable { status }) => Err(CommandError::new(
+            "subscription_unavailable",
+            "订阅当前不可用，请检查套餐状态后重试",
+        )
+        .with_status(status)),
+        Err(e) => Err(CommandError::new("subscribe_fetch", e.to_string())),
     }
-
-    Ok(parse_clash_proxies(&fetch.body))
 }
 
 fn parse_clash_proxies(body: &[u8]) -> Vec<NodePreview> {

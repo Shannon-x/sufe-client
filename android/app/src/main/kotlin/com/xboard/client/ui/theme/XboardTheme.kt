@@ -1,6 +1,7 @@
 package com.xboard.client.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,7 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
     onSurface = Color(0xFF242539),
     surfaceVariant = Color(0xFFF3F4F6),
-    onSurfaceVariant = Color(0xFF858697),
+    onSurfaceVariant = Color(0xFF626274),
     error = ErrorColor,
     onError = Color.White,
 )
@@ -61,14 +62,11 @@ private val DarkColors = darkColorScheme(
 )
 
 /**
- * Theme entry point. Honours system dark mode by default; when the
- * device is on Android 12+ (API 31+) dynamic colors are pulled from the
- * wallpaper instead of the brand palette — this is an OS standard so
- * we follow it.
+ * Follow the system light/dark setting using Sufe colors unless dynamic colors are requested.
  */
 @Composable
 fun XboardTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {

@@ -6,11 +6,11 @@ import { NButton, NEmpty, NPopconfirm, NSkeleton, useMessage } from "naive-ui";
 import { api } from "@/api";
 import type { Order } from "@/types";
 import { formatError } from "@/utils/error";
-import { money, periodNames } from "@/utils/billing";
+import { money, periodName } from "@/utils/billing";
 import PurchaseModal from "@/components/PurchaseModal.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useAuthStore } from "@/stores/auth";
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const toast = useMessage();
 const auth = useAuthStore();
@@ -22,13 +22,13 @@ const filter = ref("all");
 const showPurchase = ref(false);
 const selected = ref<Order | null>(null);
 const planNames = ref<Record<number, string>>({});
-const statuses: Record<number, string> = {
-  0: "待付款",
-  1: "正在开通",
-  2: "已取消",
-  3: "已完成",
-  4: "已折抵",
-};
+const statuses = computed<Record<number, string>>(() => ({
+  0: t('ui.orders.unpaid'),
+  1: t('ui.orders.activatingPlan'),
+  2: t('ui.orders.cancelled'),
+  3: t('ui.orders.complete'),
+  4: t('ui.orders.credited'),
+}));
 const pending = computed(() => orders.value.filter((o) => o.status === 0));
 const completed = computed(() =>
   orders.value.filter((o) => o.status === 3 || o.status === 4),
@@ -69,7 +69,7 @@ async function cancel(order: Order) {
   cancelling.value = order.id;
   try {
     await api.cancelOrder(order.trade_no);
-    toast.success("订单已取消，余额将由服务端退回");
+    toast.success(t('ui.orders.cancelSuccess'));
     await load();
     void auth.refreshUser().catch(() => {});
   } catch (e) {
@@ -83,11 +83,11 @@ function done() {
   void Promise.allSettled([auth.refreshUser(), auth.refreshSubscribe()]);
 }
 function name(order: Order) {
-  return planNames.value[order.plan_id ?? 0] || "订阅套餐";
+  return planNames.value[order.plan_id ?? 0] || t('ui.account.subscriptionPlan');
 }
 function date(value: number | null | undefined) {
   return value
-    ? new Date(value * 1000).toLocaleString("zh-CN", {
+    ? new Date(value * 1000).toLocaleString(locale.value, {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
@@ -116,12 +116,11 @@ onBeforeUnmount(() => {
   <section class="orders-page">
     <div class="orders-intro">
       <div>
-        <span class="eyebrow">YOUR SUBSCRIPTIONS, ORGANIZED</span>
-        <h2>每一笔订阅，都清晰可见。</h2>
-        <p>查看购买记录，继续付款，随时掌握订单进度。</p>
+        <h1>{{ $t('ui.orders.orderHistory') }}</h1>
+        <p>{{ $t('ui.orders.orderDescription') }}</p>
       </div>
       <NButton type="primary" round @click="router.push({ name: 'plans' })"
-        >选购套餐 <span style="margin-left: 14px">→</span></NButton
+        >{{ $t('ui.orders.shopPlans') }} <span style="margin-left: 14px">→</span></NButton
       >
     </div>
     <div class="order-stats">
@@ -130,20 +129,20 @@ onBeforeUnmount(() => {
           ><AppIcon name="bag" :size="20"
         /></span>
         <section>
-          <small>全部订单</small><strong>{{ orders.length }}<em>笔</em></strong>
+          <small>{{ $t('ui.orders.allOrders') }}</small><strong>{{ orders.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
         </section>
       </div>
       <div>
         <span class="stat-icon peach"><AppIcon name="card" :size="20" /></span>
         <section>
-          <small>待支付</small><strong>{{ pending.length }}<em>笔</em></strong>
+          <small>{{ $t('ui.orders.outstanding') }}</small><strong>{{ pending.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
         </section>
       </div>
       <div>
         <span class="stat-icon mint"><AppIcon name="check" :size="20" /></span>
         <section>
-          <small>已完成 / 已折抵</small
-          ><strong>{{ completed.length }}<em>笔</em></strong>
+          <small>{{ $t('ui.orders.settled') }}</small
+          ><strong>{{ completed.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
         </section>
       </div>
     </div>
@@ -155,20 +154,20 @@ onBeforeUnmount(() => {
             :class="{ active: filter === 'all' }"
             @click="filter = 'all'"
           >
-            全部订单</button
+            {{ $t('ui.orders.allOrders') }}</button
           ><button
             type="button"
             :class="{ active: filter === 'pending' }"
             @click="filter = 'pending'"
           >
-            待付款
+            {{ $t('ui.orders.unpaid') }}
             <span v-if="pending.length">{{ pending.length }}</span></button
           ><button
             type="button"
             :class="{ active: filter === 'complete' }"
             @click="filter = 'complete'"
           >
-            已完成
+            {{ $t('ui.orders.complete') }}
           </button>
         </div>
         <NButton text :loading="loading" @click="load"
@@ -181,20 +180,20 @@ onBeforeUnmount(() => {
       <div v-else-if="error && !orders.length" class="empty">
         <NEmpty :description="error"
           ><template #extra
-            ><NButton @click="load">重试</NButton></template
+            ><NButton @click="load">{{ $t('ui.orders.retry') }}</NButton></template
           ></NEmpty
         >
       </div>
       <div v-else-if="!shown.length" class="empty">
         <div class="empty-bag"><AppIcon name="bag" :size="31" /></div>
         <h3>
-          {{ filter === "pending" ? "没有待付款订单" : "还没有相关订单" }}
+          {{ filter === "pending" ? $t('ui.orders.noUnpaid') : $t('ui.orders.noOrders') }}
         </h3>
         <p>
           {{
             filter === "pending"
-              ? "一切准备就绪，享受你的连接。"
-              : "挑选一份适合自己的套餐，开启顺畅连接。"
+              ? $t('ui.orders.upToDate')
+              : $t('ui.orders.chooseFirstPlan')
           }}
         </p>
         <NButton
@@ -202,13 +201,13 @@ onBeforeUnmount(() => {
           type="primary"
           secondary
           @click="router.push({ name: 'plans' })"
-          >查看套餐</NButton
+          >{{ $t('ui.orders.viewPlans') }}</NButton
         >
       </div>
       <template v-else
         ><div class="order-table-head">
-          <span>套餐与订单</span><span>金额</span><span>状态</span
-          ><span>操作</span>
+          <span>{{ $t('ui.orders.planAndOrder') }}</span><span>{{ $t('ui.orders.amount') }}</span><span>{{ $t('ui.orders.status') }}</span
+          ><span>{{ $t('ui.orders.actions') }}</span>
         </div>
         <article v-for="order in shown" :key="order.id" class="order-row">
           <div class="order-info">
@@ -217,7 +216,7 @@ onBeforeUnmount(() => {
               <strong
                 >{{ name(order) }}
                 <small>{{
-                  periodNames[order.period || ""] || order.period
+                  periodName(order.period, t)
                 }}</small></strong
               ><code>{{ order.trade_no }}</code
               ><time>{{ date(order.created_at) }}</time>
@@ -226,12 +225,12 @@ onBeforeUnmount(() => {
           <div class="order-amount">
             <strong>¥{{ money(order.total_amount) }}</strong
             ><small v-if="order.balance_amount"
-              >余额抵扣 ¥{{ money(order.balance_amount) }}</small
+              >{{ $t('ui.orders.balanceDeduction') }}{{ money(order.balance_amount) }}</small
             >
           </div>
           <div>
             <span class="status" :class="'status-' + order.status"
-              ><i />{{ statuses[order.status] || "未知状态" }}</span
+              ><i />{{ statuses[order.status] || $t('ui.orders.unknownStatus') }}</span
             >
           </div>
           <div class="order-actions">
@@ -242,23 +241,23 @@ onBeforeUnmount(() => {
                 secondary
                 :disabled="cancelling === order.id"
                 @click="resume(order)"
-                >继续支付</NButton
+                >{{ $t('ui.orders.continuePayment') }}</NButton
               ><NPopconfirm
-                :positive-text="'确认取消'"
-                :negative-text="'保留订单'"
+                :positive-text="$t('ui.orders.confirmCancel')"
+                :negative-text="$t('ui.orders.keepOrder')"
                 @positive-click="cancel(order)"
                 ><template #trigger
                   ><NButton text size="tiny" :loading="cancelling === order.id"
-                    >取消订单</NButton
+                    >{{ $t('ui.orders.cancelOrder') }}</NButton
                   ></template
-                >确认取消此订单？未支付订单将关闭，已抵扣余额按服务端规则退回。</NPopconfirm
+                >{{ $t('ui.orders.cancelPrompt') }}</NPopconfirm
               ></template
             ><NButton
               v-else-if="order.status === 1"
               size="small"
               text
               @click="load"
-              >检查进度</NButton
+              >{{ $t('ui.orders.checkProgress') }}</NButton
             ><span v-else class="dash">—</span>
           </div>
         </article></template
@@ -268,7 +267,7 @@ onBeforeUnmount(() => {
       <AppIcon
         name="check"
         :size="13"
-      />支付后无需重复下单。返回客户端会自动更新订单状态；支付渠道手续费在付款核对页单独列出。
+      />{{ $t('ui.orders.paymentHelp') }}
     </p>
     <PurchaseModal
       v-model:show="showPurchase"
@@ -277,14 +276,14 @@ onBeforeUnmount(() => {
       :price-cents="selected?.total_amount ?? null"
       :existing-trade-no="selected?.trade_no"
       :display-name="selected ? name(selected) : null"
-      :display-period="periodNames[selected?.period || '']"
+      :display-period="periodName(selected?.period, t)"
       @done="done"
     />
   </section>
 </template>
 <style scoped>
 .orders-page {
-  color: #242539;
+  color: var(--text);
 }
 .orders-intro {
   display: flex;
@@ -293,13 +292,7 @@ onBeforeUnmount(() => {
   gap: 24px;
   margin: 5px 0 28px;
 }
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  font-weight: 600;
-  color: #aaa7b9;
-}
-.orders-intro h2 {
+.orders-intro h1 {
   font-size: 27px;
   letter-spacing: -0.6px;
   font-weight: 650;
@@ -307,7 +300,7 @@ onBeforeUnmount(() => {
 }
 .orders-intro p {
   font-size: 13px;
-  color: #9390a4;
+  color: var(--muted);
   margin: 0;
 }
 .order-stats {
@@ -320,8 +313,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 15px;
-  background: #fff;
-  border: 1px solid #eeebf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
   padding: 21px 25px;
   border-radius: 20px;
 }
@@ -334,21 +327,21 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .lavender {
-  background: #eeebfc;
-  color: #aa98d8;
+  background: var(--lavender);
+  color: var(--primary);
 }
 .peach {
-  background: #fff3e8;
-  color: #dbb289;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .mint {
-  background: #eaf6f0;
-  color: #8ac0ae;
+  background: var(--green-soft);
+  color: var(--green);
 }
 .order-stats small {
   display: block;
   font-size: 10px;
-  color: #aaa0b6;
+  color: var(--muted);
   margin-bottom: 5px;
 }
 .order-stats strong {
@@ -359,13 +352,13 @@ onBeforeUnmount(() => {
 .order-stats em {
   font-size: 10px;
   font-style: normal;
-  color: #bfb4c7;
+  color: var(--muted);
   font-weight: 400;
   margin-left: 7px;
 }
 .orders-card {
-  background: #fff;
-  border: 1px solid #eeebf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 24px;
   overflow: hidden;
 }
@@ -373,12 +366,12 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #f2eef7;
+  border-bottom: 1px solid var(--border);
   padding: 20px 26px 0;
 }
 .orders-toolbar :deep(.n-button) {
   margin-bottom: 19px;
-  color: #b2a6bd;
+  color: var(--muted);
 }
 .tabs {
   display: flex;
@@ -389,12 +382,12 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   padding: 0 0 21px;
-  color: #b4a9be;
+  color: var(--muted);
   font-size: 12px;
   cursor: pointer;
 }
 .tabs button.active {
-  color: #8c76d3;
+  color: var(--primary);
   font-weight: 600;
 }
 .tabs button.active:after {
@@ -404,14 +397,14 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   height: 2px;
-  background: #9380dc;
+  background: var(--primary);
   border-radius: 5px;
 }
 .tabs span {
   display: inline-block;
-  background: #f3eaf7;
-  color: #b08cbf;
-  font-size: 9px;
+  background: var(--lavender);
+  color: var(--primary);
+  font-size: 11px;
   padding: 0 5px;
   border-radius: 4px;
   margin-left: 5px;
@@ -426,13 +419,13 @@ onBeforeUnmount(() => {
 }
 .order-table-head {
   font-size: 10px;
-  color: #b8adc3;
-  background: #fdfbfe;
+  color: var(--muted);
+  background: var(--surface-soft);
 }
 .order-row {
   padding-top: 23px;
   padding-bottom: 23px;
-  border-top: 1px solid #f6f2f9;
+  border-top: 1px solid var(--border);
 }
 .order-info {
   display: flex;
@@ -446,8 +439,8 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: #f3eefb;
-  color: #b3a0cf;
+  background: var(--lavender);
+  color: var(--primary);
   flex-shrink: 0;
 }
 .order-info > div {
@@ -460,20 +453,20 @@ onBeforeUnmount(() => {
 }
 .order-info strong small {
   font-size: 10px;
-  color: #b5a6c1;
+  color: var(--muted);
   font-weight: 400;
   margin-left: 4px;
 }
 .order-info code {
-  font-size: 9px;
-  color: #b4a7c1;
+  font-size: 11px;
+  color: var(--muted);
   display: block;
   margin: 5px 0;
   overflow-wrap: anywhere;
 }
 .order-info time {
-  font-size: 9px;
-  color: #c7bbd1;
+  font-size: 11px;
+  color: var(--muted);
 }
 .order-amount strong {
   display: block;
@@ -482,18 +475,18 @@ onBeforeUnmount(() => {
 }
 .order-amount small {
   display: block;
-  font-size: 9px;
-  color: #b3a2c2;
+  font-size: 11px;
+  color: var(--muted);
   margin-top: 6px;
 }
 .status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: #f7f4fa;
+  background: var(--surface-soft);
   padding: 5px 8px;
   border-radius: 6px;
-  color: #b3a7bf;
+  color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -504,17 +497,17 @@ onBeforeUnmount(() => {
   background: currentColor;
 }
 .status-0 {
-  color: #c7a373;
-  background: #fff7ea;
+  color: var(--warning);
+  background: var(--warning-soft);
 }
 .status-1 {
-  color: #a08dd1;
-  background: #f4efff;
+  color: var(--primary);
+  background: var(--lavender);
 }
 .status-3,
 .status-4 {
-  color: #84b2a0;
-  background: #edf7f2;
+  color: var(--green);
+  background: var(--green-soft);
 }
 .order-actions {
   display: flex;
@@ -527,10 +520,10 @@ onBeforeUnmount(() => {
   border-radius: 7px;
 }
 .order-actions :deep(.n-button--text-type) {
-  color: #b7a8c5;
+  color: var(--primary);
 }
 .dash {
-  color: #d3cadb;
+  color: var(--muted);
 }
 .order-footnote {
   font-size: 10px;
@@ -538,7 +531,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #b5a8c2;
+  color: var(--muted);
   margin: 21px 7px;
 }
 .empty {
@@ -549,10 +542,10 @@ onBeforeUnmount(() => {
   width: 70px;
   height: 70px;
   border-radius: 23px;
-  background: #f4eefb;
+  background: var(--lavender);
   display: grid;
   place-items: center;
-  color: #c3b0dc;
+  color: var(--primary);
   margin: 0 auto 22px;
 }
 .empty h3 {
@@ -561,7 +554,7 @@ onBeforeUnmount(() => {
 }
 .empty p {
   font-size: 12px;
-  color: #b4a6c1;
+  color: var(--muted);
   margin-bottom: 23px;
 }
 @media (max-width: 900px) {
@@ -595,7 +588,7 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 650px) {
-  .orders-intro h2 {
+  .orders-intro h1 {
     font-size: 23px;
   }
   .order-stats > div {
@@ -605,7 +598,7 @@ onBeforeUnmount(() => {
     display: none;
   }
   .order-stats small {
-    font-size: 9px;
+    font-size: 11px;
   }
   .order-icon {
     display: none;

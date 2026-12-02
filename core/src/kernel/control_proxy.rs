@@ -187,7 +187,9 @@ fn classify(method: &Method, path: &str, query: Option<&str>) -> Option<Route> {
         (&Method::GET, ["proxies", _]) if query.is_none() => Some(Route::Json),
         (&Method::GET, ["proxies", _, "delay"]) if delay_query(query) => Some(Route::Json),
         (&Method::PUT, ["proxies", _]) if query.is_none() => Some(Route::Select),
-        (&Method::DELETE, ["connections"] | ["connections", _]) if query.is_none() => {
+        (&Method::DELETE, ["proxies", _] | ["connections"] | ["connections", _])
+            if query.is_none() =>
+        {
             Some(Route::Json)
         }
         _ => None,
@@ -342,11 +344,13 @@ async fn serve_inner(
         let Some(object) = value.as_object() else {
             return Ok(reply(StatusCode::BAD_REQUEST, "invalid selection"));
         };
-        let name = object.get("name").and_then(Value::as_str);
+        let Some(name) = object.get("name").and_then(Value::as_str) else {
+            return Ok(reply(StatusCode::BAD_REQUEST, "invalid selection"));
+        };
         if object.len() != 1
-            || name.map_or(true, |name| {
-                name.is_empty() || name.len() > 1024 || name.chars().any(char::is_control)
-            })
+            || name.is_empty()
+            || name.len() > 1024
+            || name.chars().any(char::is_control)
         {
             return Ok(reply(StatusCode::BAD_REQUEST, "invalid selection"));
         }

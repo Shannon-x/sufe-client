@@ -40,6 +40,12 @@ pub struct MihomoDriver {
     log_task: Mutex<Option<JoinHandle<()>>>,
 }
 
+impl Drop for MihomoDriver {
+    fn drop(&mut self) {
+        self.abort_log_task();
+    }
+}
+
 impl Default for MihomoDriver {
     fn default() -> Self {
         Self::new()
@@ -162,6 +168,7 @@ struct RawProxy {
     #[serde(rename = "type")]
     kind: String,
     now: Option<String>,
+    fixed: Option<String>,
     #[serde(default)]
     all: Vec<String>,
 }
@@ -314,6 +321,32 @@ impl KernelDriver for MihomoDriver {
         Ok(())
     }
 
+    async fn wait_for_mixed_port(&self, port: u16) -> Result<()> {
+        // The controller's /version endpoint can answer while /configs still
+        // reports mixed-port 0. Only apply OS proxy settings after the actual
+        // port is active, including when a user selects a fixed port.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let response = self
+                    .with_auth(self.http.get(self.controller_url("/configs")))
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                let config: serde_json::Value = response.json().await?;
+                if config["mixed-port"].as_u64() == Some(u64::from(port))
+                    && tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+                        .await
+                        .is_ok()
+                {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .map_err(|_| XboardError::Kernel(format!("代理端口 {port} 未就绪，请检查是否已被占用")))?
+    }
+
     async fn stop(&self) -> Result<()> {
         self.abort_log_task();
         *self.attached.write() = false;
@@ -352,6 +385,7 @@ impl KernelDriver for MihomoDriver {
                     name,
                     kind: raw.kind,
                     now: raw.now,
+                    fixed: raw.fixed,
                     all: raw.all,
                 })
             })
@@ -365,9 +399,16 @@ impl KernelDriver for MihomoDriver {
             return Err(XboardError::KernelNotRunning);
         }
         let url = self.controller_url(&format!("/proxies/{}", urlencoding(group)));
-        let body = serde_json::json!({ "name": name });
+        let request = if name.is_empty() {
+            // Release a URLTest/Fallback override and resume automatic selection.
+            self.http.delete(url)
+        } else {
+            self.http
+                .put(url)
+                .json(&serde_json::json!({ "name": name }))
+        };
         let resp = self
-            .with_auth(self.http.put(url).json(&body))
+            .with_auth(request)
             .timeout(Duration::from_secs(3))
             .send()
             .await?;
@@ -625,4 +666,52 @@ fn urlencoding(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn waits_for_configured_mixed_listener_after_controller_startup() {
+        let controller = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let inbound = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = inbound.local_addr().unwrap().port();
+        let driver = MihomoDriver::new();
+        *driver.controller_addr.write() = controller.local_addr().unwrap().to_string();
+        *driver.secret.write() = Some("local-test".into());
+        let replies = tokio::spawn(async move {
+            for reported in [0, port] {
+                let (mut stream, _) = controller.accept().await.unwrap();
+                let mut headers = BufReader::new(&mut stream).lines();
+                assert_eq!(
+                    headers.next_line().await.unwrap().unwrap(),
+                    "GET /configs HTTP/1.1"
+                );
+                let mut authenticated = false;
+                while let Some(line) = headers.next_line().await.unwrap() {
+                    if line.is_empty() {
+                        break;
+                    }
+                    authenticated |= line.eq_ignore_ascii_case("authorization: Bearer local-test");
+                }
+                assert!(authenticated);
+                let body = serde_json::json!({"mixed-port": reported}).to_string();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        driver.wait_for_mixed_port(port).await.unwrap();
+        replies.await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), inbound.accept())
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }

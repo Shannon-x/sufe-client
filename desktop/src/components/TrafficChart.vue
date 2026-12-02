@@ -3,6 +3,8 @@
 // `connectionStore.trafficHistory` (one sample/sec). No canvas / Worker —
 // the airport use-case never has enough points to need them.
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+const { t } = useI18n();
 
 const props = defineProps<{
   history: Array<{ up: number; down: number }>;
@@ -10,6 +12,7 @@ const props = defineProps<{
 }>();
 
 const VIEW_W = 600;
+const WINDOW_SECONDS = 120;
 const viewH = computed(() => props.height ?? 110);
 
 function fmtRate(bytes: number): string {
@@ -36,7 +39,8 @@ function pointsFor(key: "up" | "down"): string {
   const hh = viewH.value;
   return h
     .map((s, i) => {
-      const x = n === 1 ? VIEW_W : (i / (n - 1)) * VIEW_W;
+      // Anchor the newest sample at “now” while the two-minute history fills.
+      const x = VIEW_W * (1 - (n - 1 - i) / WINDOW_SECONDS);
       const y = hh - (s[key] / max) * (hh - 6) - 3;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
@@ -54,10 +58,10 @@ const latest = computed(
   <div class="traffic-chart">
     <div class="legend">
       <span class="item">
-        <i class="dot down" />下载 {{ fmtRate(latest.down) }}
+        <i class="dot down" />{{ t('workspace.download') }} {{ fmtRate(latest.down) }}
       </span>
       <span class="item">
-        <i class="dot up" />上传 {{ fmtRate(latest.up) }}
+        <i class="dot up" />{{ t('workspace.upload') }} {{ fmtRate(latest.up) }}
       </span>
     </div>
     <svg

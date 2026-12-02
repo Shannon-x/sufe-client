@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +30,6 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,7 +60,6 @@ import com.xboard.client.core.ProxyGroup
 import com.xboard.client.core.SubscribeInfo
 import com.xboard.client.core.UserInfo
 import com.xboard.client.ui.components.ScreenScaffold
-import com.xboard.client.ui.components.ScrollableColumn
 import com.xboard.client.ui.components.TopProgressStrip
 import com.xboard.client.util.formatBytes
 import com.xboard.client.util.formatDate
@@ -104,8 +103,8 @@ fun HomeScreen(
         title = stringResource(R.string.app_name),
         onBack = null,
         actions = {
-            TextButton(onClick = onOpenFeatures) { Text("偏好") }
-            IconButton(onClick = { viewModel.refreshHome() }) {
+            TextButton(onClick = onOpenFeatures) { Text(stringResource(R.string.action_preferences)) }
+            IconButton(onClick = { viewModel.refreshHome() }, enabled = !home.refreshing) {
                 Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.home_refresh))
             }
             IconButton(onClick = { viewModel.logout() }) {
@@ -115,103 +114,76 @@ fun HomeScreen(
     ) { padded ->
         Box(
             modifier = padded
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFFF0EDFF), Color(0xFFF6F7FB), Color(0xFFF6F7FB)),
-                    ),
-                ),
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.TopCenter,
         ) {
             WorldMapCanvas(
                 pins = pins,
                 modifier = Modifier.fillMaxSize(),
             )
-            TopProgressStrip(visible = home.refreshing)
 
             Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(26.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (connected) "连接已就绪" else "随时开启，自在连接",
-                            color = if (connected) Color(0xFF279A84) else Color(0xFF858697),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Text(
-                            text = if (connected) {
-                                connection.selectedNode ?: stringResource(R.string.connect_current_node)
-                            } else {
-                                "一键连接全球，让每次出发更轻松"
-                            },
-                            color = Color(0xFF858697),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    home.subscribe?.let { info ->
-                        ProtonTrafficCard(
-                            sub = info,
-                            plan = selectedLocation?.let { "${it.flag} ${it.country} · ${it.label}" },
-                            onCopy = {
-                                viewModel.emitClipboardCopy(
-                                    text = info.subscribeUrl,
-                                    toastMessage = ctx.getString(R.string.home_copied),
-                                )
-                            },
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SelectedServerCard(
-                        node = connection.selectedNode,
-                        route = connection.selectedRoute,
-                        location = selectedLocation,
-                        connected = connected,
-                        connecting = connecting,
-                        onPickNode = onOpenConnect,
-                        onToggle = {
-                            if (connected) viewModel.disconnect() else viewModel.connect(vpnBinder)
+                StatusCaption(connection.state, connection.errorMessage)
+                SelectedServerCard(
+                    node = connection.selectedNode,
+                    route = connection.selectedRoute,
+                    location = selectedLocation,
+                    connected = connected,
+                    connecting = connecting,
+                    onPickNode = onOpenConnect,
+                    onToggle = {
+                        if (connected) viewModel.disconnect() else viewModel.connect(vpnBinder)
+                    },
+                )
+                home.subscribe?.let { info ->
+                    TrafficUsageCard(
+                        sub = info,
+                        onCopy = {
+                            viewModel.emitClipboardCopy(
+                                text = info.subscribeUrl,
+                                toastMessage = ctx.getString(R.string.home_copied),
+                            )
                         },
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DashboardAction("节点", onOpenConnect, Modifier.weight(1f))
-                            if (business.enabled("purchase")) DashboardAction(stringResource(R.string.home_menu_plans), onOpenPlans, Modifier.weight(1f))
-                            if (business.enabled("tickets")) DashboardAction(stringResource(R.string.home_menu_tickets), onOpenTickets, Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DashboardAction(stringResource(R.string.home_menu_orders), onOpenOrders, Modifier.weight(1f))
-                            DashboardAction("我的账户", onOpenAccount, Modifier.weight(1f))
-                            if (business.enabled("notice")) DashboardAction(stringResource(R.string.home_menu_notices), onOpenNotices, Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (business.enabled("custom_rules")) DashboardAction("自定义分流", onOpenRules, Modifier.weight(1f))
-                            DashboardAction(if (business.unread > 0) "客服 · ${business.unread} 条未读" else "在线客服", onOpenSupport, Modifier.weight(1f))
-                        }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DashboardAction(stringResource(R.string.nav_nodes), onOpenConnect, Modifier.weight(1f))
+                        if (business.enabled("purchase")) DashboardAction(stringResource(R.string.home_menu_plans), onOpenPlans, Modifier.weight(1f))
+                        if (business.enabled("tickets")) DashboardAction(stringResource(R.string.home_menu_tickets), onOpenTickets, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DashboardAction(stringResource(R.string.home_menu_orders), onOpenOrders, Modifier.weight(1f))
+                        DashboardAction(stringResource(R.string.nav_account), onOpenAccount, Modifier.weight(1f))
+                        if (business.enabled("notice")) DashboardAction(stringResource(R.string.home_menu_notices), onOpenNotices, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (business.enabled("custom_rules")) DashboardAction(stringResource(R.string.home_custom_rules), onOpenRules, Modifier.weight(1f))
+                        if (business.enabled("chatwoot")) DashboardAction(if (business.unread > 0) stringResource(R.string.home_support_unread, business.unread) else stringResource(R.string.nav_support), onOpenSupport, Modifier.weight(1f))
                     }
                 }
             }
+            TopProgressStrip(visible = home.refreshing)
         }
     }
 }
 
 @Composable
-private fun ProtonTrafficCard(sub: SubscribeInfo, plan: String?, onCopy: () -> Unit) {
+private fun TrafficUsageCard(sub: SubscribeInfo, onCopy: () -> Unit) {
     val total = sub.transferEnable
     val used = sub.upload + sub.download
     val ratio = if (total == 0UL) 0f else (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
     Surface(
-        color = Color(0xFFFDFDFF),
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Color(0xFFECECF3)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -229,25 +201,24 @@ private fun ProtonTrafficCard(sub: SubscribeInfo, plan: String?, onCopy: () -> U
                             modifier = Modifier.padding(7.dp).size(18.dp),
                         )
                     }
-                    Text("流量使用", color = Color(0xFF242539), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.home_traffic), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 }
                 IconButton(onClick = onCopy) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.home_copy), tint = Color(0xFF858697))
+                    Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.home_copy), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             LinearProgressIndicator(
                 progress = { ratio },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                color = Color(0xFF7165E9),
-                trackColor = Color(0xFFECEAF8),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.primaryContainer,
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${stringResource(R.string.home_used)} ${formatBytes(used)}", color = Color(0xFF242539))
-                Text("${stringResource(R.string.home_total)} ${formatBytes(total)}", color = Color(0xFF242539))
+                Text("${stringResource(R.string.home_used)} ${formatBytes(used)}", color = MaterialTheme.colorScheme.onSurface)
+                Text("${stringResource(R.string.home_total)} ${formatBytes(total)}", color = MaterialTheme.colorScheme.onSurface)
             }
-            plan?.let {
-                Text(it, color = Color(0xFF279A84), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            val expiry = sub.expiredAt?.let(::formatDate) ?: stringResource(R.string.home_expiry_never)
+            Text(stringResource(R.string.home_sub_expiry, expiry), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -263,60 +234,54 @@ private fun SelectedServerCard(
     onToggle: () -> Unit,
 ) {
     Surface(
-        color = Color(0xFFFFFFFF),
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Color(0xFFECECF3)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("当前选择", color = Color(0xFF858697), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.connect_current_node), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onPickNode),
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onPickNode).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = node ?: "最快服务器",
-                        color = Color(0xFF242539),
+                        text = node ?: stringResource(R.string.connect_node_default),
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = route ?: location?.let { "${it.flag} ${it.country} · ${it.label}" } ?: "自动选择最优节点",
-                        color = Color(0xFF858697),
+                        text = route ?: location?.let { "${it.flag} ${it.country} · ${it.label}" } ?: stringResource(R.string.home_select_node),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text("›", color = Color(0xFF858697), style = MaterialTheme.typography.headlineSmall)
+                Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.headlineSmall)
             }
             Surface(
                 onClick = { if (!connecting) onToggle() },
                 enabled = !connecting,
                 shape = RoundedCornerShape(14.dp),
-                color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-                    .background(
-                        Brush.horizontalGradient(listOf(Color(0xFF7165E9), Color(0xFF978BED))),
-                        RoundedCornerShape(14.dp),
-                    ),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = when {
-                            connecting -> "连接中"
-                            connected -> "断开连接"
-                            else -> "快速连接"
+                            connecting -> stringResource(R.string.connect_action_wait)
+                            connected -> stringResource(R.string.connect_action_stop)
+                            else -> stringResource(R.string.connect_action_start)
                         },
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
@@ -328,14 +293,14 @@ private fun SelectedServerCard(
 @Composable
 private fun DashboardAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFECECF3),
-        border = BorderStroke(1.dp, Color(0xFFECECF3)),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, color = Color(0xFF242539), fontWeight = FontWeight.Bold)
+            Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -467,7 +432,7 @@ private fun locateNode(name: String): GeoPoint? {
 
 private fun collectMapPins(groups: List<ProxyGroup>, activeNode: String?): List<MapPin> {
     val counters = linkedMapOf<String, Pair<GeoPoint, Int>>()
-    val names = buildList {
+    val names = buildSet {
         if (activeNode != null) add(activeNode)
         groups.forEach { group -> addAll(group.all) }
     }

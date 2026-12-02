@@ -23,10 +23,29 @@ pub const TRAY_ID: &str = "xboard-main";
 const MAX_TRAY_NODES: usize = 20;
 const NODE_ID_PREFIX: &str = "tray-node-";
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+enum TrayLocale {
+    #[default]
+    #[serde(rename = "zh-CN")]
+    Chinese,
+    #[serde(rename = "en-US")]
+    English,
+}
+
+impl TrayLocale {
+    fn text(self, zh: &'static str, en: &'static str) -> &'static str {
+        match self {
+            Self::Chinese => zh,
+            Self::English => en,
+        }
+    }
+}
+
 /// Everything the menu needs to know, as last reported by the frontend.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct TraySnapshot {
+    locale: TrayLocale,
     pub signed_in: bool,
     pub connected: bool,
     pub busy: bool,
@@ -89,39 +108,45 @@ fn tun_available() -> bool {
 }
 
 fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wry>> {
+    let locale = snapshot.locale;
     let idle = !snapshot.busy;
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(
         app,
         "tray-connect",
-        "连接",
+        locale.text("连接", "Connect"),
         idle && !snapshot.connected && snapshot.signed_in,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "tray-disconnect",
-        "断开",
+        locale.text("断开", "Disconnect"),
         snapshot.connected || snapshot.busy,
         None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
-    let outbound = Submenu::with_id(app, "tray-outbound", "出站模式", idle)?;
+    let outbound = Submenu::with_id(
+        app,
+        "tray-outbound",
+        locale.text("出站模式", "Outbound mode"),
+        idle,
+    )?;
     for (id, label, mode) in [
         (
             "tray-outbound-rule",
-            "规则（按规则分流）",
+            locale.text("规则（按规则分流）", "Rule-based routing"),
             OutboundMode::Rule,
         ),
         (
             "tray-outbound-global",
-            "全局（全部走代理）",
+            locale.text("全局（全部走代理）", "Global (proxy all traffic)"),
             OutboundMode::Global,
         ),
         (
             "tray-outbound-direct",
-            "直连（全部不走代理）",
+            locale.text("直连（全部不走代理）", "Direct (bypass proxy)"),
             OutboundMode::Direct,
         ),
     ] {
@@ -136,11 +161,16 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
     }
     menu.append(&outbound)?;
 
-    let tunnel = Submenu::with_id(app, "tray-tunnel", "连接方式", idle)?;
+    let tunnel = Submenu::with_id(
+        app,
+        "tray-tunnel",
+        locale.text("连接方式", "Connection method"),
+        idle,
+    )?;
     tunnel.append(&CheckMenuItem::with_id(
         app,
         "tray-mode-tun",
-        "TUN 模式",
+        locale.text("TUN 模式", "TUN mode"),
         tun_available(),
         snapshot.tunnel_mode == TunnelMode::Tun,
         None::<&str>,
@@ -148,7 +178,7 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
     tunnel.append(&CheckMenuItem::with_id(
         app,
         "tray-mode-sysproxy",
-        "系统代理模式",
+        locale.text("系统代理模式", "System proxy"),
         true,
         snapshot.tunnel_mode == TunnelMode::SystemProxy,
         None::<&str>,
@@ -158,7 +188,12 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
     // Nodes can only be switched on a running kernel, so the submenu appears
     // once connected.
     if snapshot.connected && snapshot.group.is_some() && !snapshot.nodes.is_empty() {
-        let nodes = Submenu::with_id(app, "tray-nodes", "切换节点", idle)?;
+        let nodes = Submenu::with_id(
+            app,
+            "tray-nodes",
+            locale.text("切换节点", "Switch node"),
+            idle,
+        )?;
         let (rows, truncated) = node_rows(snapshot);
         for row in rows {
             nodes.append(&CheckMenuItem::with_id(
@@ -175,7 +210,10 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
             nodes.append(&MenuItem::with_id(
                 app,
                 "tray-nodes-more",
-                format!("全部 {} 个节点…", snapshot.nodes.len()),
+                match locale {
+                    TrayLocale::Chinese => format!("全部 {} 个节点…", snapshot.nodes.len()),
+                    TrayLocale::English => format!("All {} nodes…", snapshot.nodes.len()),
+                },
                 true,
                 None::<&str>,
             )?)?;
@@ -187,14 +225,14 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
     menu.append(&MenuItem::with_id(
         app,
         "tray-logs",
-        "实时日志",
+        locale.text("实时日志", "Live logs"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "tray-show",
-        "显示主窗口",
+        locale.text("显示主窗口", "Show main window"),
         true,
         None::<&str>,
     )?)?;
@@ -202,7 +240,7 @@ fn build_menu(app: &AppHandle, snapshot: &TraySnapshot) -> tauri::Result<Menu<Wr
     menu.append(&MenuItem::with_id(
         app,
         "tray-quit",
-        "退出 Sufe",
+        locale.text("退出 Sufe", "Quit Sufe"),
         true,
         None::<&str>,
     )?)?;
@@ -346,26 +384,32 @@ pub fn set_connection_state(app: &AppHandle, connection: &ConnectionState) {
     refresh_tooltip(app);
 }
 
-fn outbound_label(mode: OutboundMode) -> &'static str {
+fn outbound_label(mode: OutboundMode, locale: TrayLocale) -> &'static str {
     match mode {
-        OutboundMode::Rule => "规则",
-        OutboundMode::Global => "全局",
-        OutboundMode::Direct => "直连",
+        OutboundMode::Rule => locale.text("规则", "Rule"),
+        OutboundMode::Global => locale.text("全局", "Global"),
+        OutboundMode::Direct => locale.text("直连", "Direct"),
     }
 }
 
 fn tooltip_text(connection: Option<&ConnectionState>, snapshot: &TraySnapshot) -> String {
+    let locale = snapshot.locale;
     let status = match connection {
-        None | Some(ConnectionState::Disconnected) => "未连接".to_string(),
-        Some(ConnectionState::Connecting { .. }) => "连接中…".to_string(),
+        None | Some(ConnectionState::Disconnected) => {
+            locale.text("未连接", "Disconnected").to_string()
+        }
+        Some(ConnectionState::Connecting { .. }) => {
+            locale.text("连接中…", "Connecting…").to_string()
+        }
         Some(ConnectionState::Connected { mode, .. }) => {
             let transport = match mode {
                 TunnelMode::Tun => "TUN",
-                TunnelMode::SystemProxy => "系统代理",
+                TunnelMode::SystemProxy => locale.text("系统代理", "System proxy"),
             };
             let mut text = format!(
-                "已连接 · {transport} · {}",
-                outbound_label(snapshot.outbound_mode)
+                "{} · {transport} · {}",
+                locale.text("已连接", "Connected"),
+                outbound_label(snapshot.outbound_mode, locale)
             );
             if snapshot.outbound_mode != OutboundMode::Direct {
                 if let Some(node) = snapshot.current.as_deref().filter(|n| !n.is_empty()) {
@@ -375,7 +419,9 @@ fn tooltip_text(connection: Option<&ConnectionState>, snapshot: &TraySnapshot) -
             }
             text
         }
-        Some(ConnectionState::Error { .. }) => "连接错误".to_string(),
+        Some(ConnectionState::Error { .. }) => {
+            locale.text("连接错误", "Connection error").to_string()
+        }
     };
     format!("Sufe — {status}")
 }
@@ -465,6 +511,12 @@ mod tests {
             "Sufe — 已连接 · 系统代理 · 直连"
         );
         assert_eq!(tooltip_text(None, &snap), "Sufe — 未连接");
+        snap.locale = TrayLocale::English;
+        assert_eq!(
+            tooltip_text(Some(&connected), &snap),
+            "Sufe — Connected · System proxy · Direct"
+        );
+        assert_eq!(tooltip_text(None, &snap), "Sufe — Disconnected");
     }
 
     #[test]

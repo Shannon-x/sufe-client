@@ -3,38 +3,25 @@
 // Rust side forwards from `KernelManager::live_logs()`. Ring-buffered to 500
 // lines, with level filter, pause, clear and near-bottom auto-follow.
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
-import { useRouter } from "vue-router";
-import { listen } from "@/platform";
-import type { UnlistenFn } from "@tauri-apps/api/event";
-import {
-  NButton,
-  NEmpty,
-  NLayout,
-  NLayoutContent,
-  NLayoutHeader,
-  NSelect,
-  NSpace,
-  NText,
-} from "naive-ui";
+import { useI18n } from 'vue-i18n';
+import { listen } from '@/platform';
+import type { UnlistenFn } from '@tauri-apps/api/event';
+import AppIcon from '@/components/AppIcon.vue';
+import { monitorMessages } from '@/i18n/monitor';
 import type { LogLine } from "@/types";
 
-const router = useRouter();
+const { t, locale } = useI18n({ messages: monitorMessages, useScope: 'local' });
 
 const MAX_LINES = 500;
 const lines = ref<LogLine[]>([]);
-const level = ref<"all" | "info" | "warning" | "error">("all");
+const level = ref<"all" | "info" | "warning" | "error" | "debug">("all");
 const paused = ref(false);
 const scroller = ref<HTMLElement | null>(null);
 
 let unlisten: UnlistenFn | null = null;
 let disposed = false;
 
-const levelOptions = [
-  { label: "全部", value: "all" },
-  { label: "信息", value: "info" },
-  { label: "警告", value: "warning" },
-  { label: "错误", value: "error" },
-];
+const levels = ['all', 'debug', 'info', 'warning', 'error'] as const;
 
 const filtered = computed(() => {
   if (level.value === "all") return lines.value;
@@ -44,14 +31,15 @@ const filtered = computed(() => {
 function normLevel(raw: string): string {
   const s = raw.toLowerCase();
   if (s.startsWith("warn")) return "warning";
-  if (s.startsWith("err")) return "error";
+  if (s === "debug") return "debug";
+  if (s.startsWith("err") || s === "fatal") return "error";
   return "info";
 }
 
 function fmtTime(at: string): string {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString();
+  return d.toLocaleTimeString(locale.value);
 }
 
 function nearBottom(): boolean {
@@ -86,120 +74,51 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <NLayout class="logs-shell">
-    <NLayoutHeader bordered class="logs-header">
-      <NSpace align="center" :size="10">
-        <NButton size="small" quaternary @click="router.push({ name: 'home' })">
-          ← 返回
-        </NButton>
-        <NText strong>实时日志</NText>
-        <NText depth="3" class="count">{{ filtered.length }} 行</NText>
-      </NSpace>
-      <NSpace :size="8" align="center">
-        <NSelect
-          v-model:value="level"
-          size="small"
-          :options="levelOptions"
-          style="width: 110px"
-        />
-        <NButton
-          size="small"
-          :type="paused ? 'primary' : 'default'"
-          tertiary
-          @click="paused = !paused"
-        >
-          {{ paused ? "继续" : "暂停" }}
-        </NButton>
-        <NButton size="small" quaternary @click="lines = []">清空</NButton>
-      </NSpace>
-    </NLayoutHeader>
-
-    <NLayoutContent class="logs-content">
-      <NEmpty
-        v-if="filtered.length === 0"
-        description="暂无日志 — 连接后内核日志会实时显示在这里"
-        class="empty"
-      />
-      <div v-else ref="scroller" class="log-scroll">
-        <div
-          v-for="(l, i) in filtered"
-          :key="i"
-          class="log-line"
-          :class="normLevel(l.level)"
-        >
-          <span class="ts">{{ fmtTime(l.at) }}</span>
-          <span class="lvl">{{ normLevel(l.level).slice(0, 4) }}</span>
-          <span class="msg">{{ l.message }}</span>
+  <section>
+    <header class="page-heading"><h1>{{ t('logs') }}</h1></header>
+    <div class="panel">
+      <div class="toolbar">
+        <label>{{ t('level') }}
+          <select v-model="level" class="field">
+            <option v-for="option in levels" :key="option" :value="option">{{ t(option) }}</option>
+          </select>
+        </label>
+        <button class="button" :aria-pressed="paused" @click="paused = !paused">{{ t(paused ? 'resume' : 'pause') }}</button>
+        <button class="button" :disabled="!lines.length" @click="lines = []">{{ t('clear') }}</button>
+        <span class="count">{{ t('logCount', {n: filtered.length}) }}</span>
+      </div>
+      <p v-if="paused" role="status" class="muted">{{ t('paused') }}</p>
+      <div v-if="!filtered.length" class="empty-state">
+        <AppIcon name="terminal" :size="32" />
+        <h3>{{ t(lines.length ? 'noLevel' : 'noLogs') }}</h3>
+        <p v-if="!lines.length">{{ t('noLogsHint') }}</p>
+      </div>
+      <div v-else ref="scroller" class="log-scroll" tabindex="0" role="region" :aria-label="t('logs')">
+        <div v-for="(line, index) in filtered" :key="index" class="log-line">
+          <time :datetime="line.at">{{ fmtTime(line.at) }}</time>
+          <strong :class="normLevel(line.level)">{{ line.level }}</strong>
+          <span>{{ line.message }}</span>
         </div>
       </div>
-    </NLayoutContent>
-  </NLayout>
+    </div>
+  </section>
 </template>
-
 <style scoped>
-.logs-shell {
-  min-height: 100vh;
-  background: var(--n-color);
-}
-.logs-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 20px;
-  gap: 16px;
-}
-.count {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.logs-content {
-  padding: 12px 16px;
-  height: calc(100vh - 56px);
-}
-.empty {
-  margin-top: 64px;
-}
-.log-scroll {
-  height: 100%;
-  overflow-y: auto;
-  font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  padding: 8px 10px;
-}
-.log-line {
-  display: flex;
-  gap: 10px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  padding: 1px 0;
-}
-.log-line .ts {
-  color: #7c7790;
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-.log-line .lvl {
-  flex: 0 0 34px;
-  text-transform: uppercase;
-  color: #8a84a0;
-}
-.log-line.warning .lvl {
-  color: #e0a23c;
-}
-.log-line.error .lvl {
-  color: #e05d5d;
-}
-.log-line.warning .msg {
-  color: #f0c27a;
-}
-.log-line.error .msg {
-  color: #ff9a9a;
-}
-.log-line .msg {
-  flex: 1 1 auto;
-  color: #cfc9de;
+.toolbar, label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+label { font-size: 13px; }
+select.field { width: auto; }
+.count { margin-inline-start: auto; color: var(--muted); }
+.log-scroll { margin-top: 16px; max-height: 60vh; overflow: auto; border-radius: 10px; background: var(--surface-soft); font: 12px/1.65 ui-monospace, monospace; }
+.log-line { padding: 8px 12px; display: grid; grid-template-columns: auto 7ch minmax(0, 1fr); gap: 12px; }
+.log-line + .log-line { border-top: 1px solid var(--border); }
+.log-line time { color: var(--muted); }
+.log-line span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-line strong { text-transform: uppercase; color: var(--primary); }
+.log-line .error { color: var(--red); }
+.log-line .warning { color: #8b5900; }
+:global([data-theme="dark"]) .log-line .warning { color: #ffcb71; }
+@media (max-width: 500px) {
+  .log-line { grid-template-columns: auto 1fr; gap: 2px 12px; }
+  .log-line span { grid-column: 1 / -1; }
 }
 </style>

@@ -7216,6 +7216,7 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "sysproxy",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tokio-stream",
@@ -7231,7 +7232,7 @@ dependencies = [
 
 [[package]]
 name = "xboard-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-trait",

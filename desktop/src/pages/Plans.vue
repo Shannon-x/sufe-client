@@ -6,7 +6,7 @@ import { NButton, NEmpty, NSkeleton, useMessage } from "naive-ui";
 import { api } from "@/api";
 import type { Plan } from "@/types";
 import { formatError } from "@/utils/error";
-import { money, periodNames } from "@/utils/billing";
+import { money, periodName } from "@/utils/billing";
 import PurchaseModal from "@/components/PurchaseModal.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useFeaturesStore } from "@/stores/features";
@@ -41,7 +41,7 @@ function prices(p: Plan) {
   return periods.flatMap((key) => {
     const value = p[key as keyof Plan];
     return typeof value === "number" && value >= 0
-      ? [{ key, cents: value, label: periodNames[key] }]
+      ? [{ key, cents: value, label: periodName(key, t) }]
       : [];
   });
 }
@@ -107,19 +107,18 @@ onMounted(load);
   <section class="plans-page">
     <div class="catalog-intro">
       <div>
-        <span class="eyebrow">FIND YOUR CONNECTION</span>
-        <h2>让每一次连接，都恰到好处。</h2>
-        <p>选择适合你的套餐。清晰的价格，自由的使用节奏。</p>
+        <h1>{{ $t('ui.plans.choosePlan') }}</h1>
+        <p>{{ $t('ui.plans.plansDescription') }}</p>
       </div>
       <NButton secondary round @click="router.push({ name: 'orders' })"
-        >我的订单 ↗</NButton
+        >{{ $t('ui.plans.myOrders') }}</NButton
       >
     </div>
     <div class="catalog-bar">
       <div class="small-label">
-        <span />所有订阅套餐 <b>{{ visible.length }}</b>
+        <span />{{ $t('ui.plans.allPlans') }} <b>{{ visible.length }}</b>
       </div>
-      <NButton text :loading="loading" @click="load">刷新套餐 ↻</NButton>
+      <NButton text :loading="loading" @click="load">{{ $t('ui.plans.refreshPlans') }}</NButton>
     </div>
     <div v-if="loading && !plans.length" class="plan-grid">
       <div v-for="i in 3" :key="i" class="plan-card">
@@ -133,10 +132,10 @@ onMounted(load);
     <div v-else-if="!visible.length" class="empty-card">
       <NEmpty
         :description="
-          failed ? '套餐暂时加载失败，请检查网络后重试' : '暂时没有上架的套餐'
+          failed ? $t('ui.plans.plansLoadFailed') : $t('ui.plans.noPlans')
         "
         ><template #extra
-          ><NButton @click="load">重新加载</NButton></template
+          ><NButton @click="load">{{ $t('ui.plans.reload') }}</NButton></template
         ></NEmpty
       >
     </div>
@@ -174,17 +173,15 @@ onMounted(load);
             </svg>
           </div>
           <span v-if="plan.id === auth.userInfo?.plan_id" class="plan-badge"
-            >当前套餐</span
-          ><span v-else-if="!plan.sell" class="unavailable-badge">暂停售卖</span
-          ><span v-else class="plan-index">{{
-            String(index + 1).padStart(2, "0")
-          }}</span>
+            >{{ $t('ui.plans.currentPlan') }}</span
+          ><span v-else-if="!plan.sell" class="unavailable-badge">{{ $t('ui.plans.notSelling') }}</span
+          >
         </div>
         <h3>{{ plan.name }}</h3>
         <p class="plan-description">
           {{ plan.transfer_enable }} GB
           {{
-            activePrice(plan)?.key === "onetime_price" ? "总流量" : "套餐流量"
+            activePrice(plan)?.key === "onetime_price" ? $t('ui.plans.totalData') : $t('ui.plans.planData')
           }}
         </p>
         <div class="plan-price">
@@ -193,7 +190,7 @@ onMounted(load);
             ><strong>{{ money(activePrice(plan)!.cents).split(".")[0] }}</strong
             ><small>.{{ money(activePrice(plan)!.cents).split(".")[1] }}</small
             ><em>/ {{ activePrice(plan)!.label }}</em></template
-          ><span v-else class="no-price">暂无定价</span>
+          ><span v-else class="no-price">{{ $t('ui.plans.noPrice') }}</span>
         </div>
         <div class="period-selector">
           <button
@@ -210,7 +207,7 @@ onMounted(load);
         <ul class="plan-features">
           <li>
             <span class="check">✓</span
-            ><span>{{ plan.transfer_enable }} GB 高速流量</span>
+            ><span>{{ plan.transfer_enable }} {{ $t('ui.plans.fastData') }}</span>
           </li>
           <li
             v-for="(feature, i) in features(plan.content)"
@@ -221,7 +218,7 @@ onMounted(load);
             ><span>{{ feature.text }}</span>
           </li>
           <li v-if="!features(plan.content).length">
-            <span class="check">✓</span><span>统一账户，多端使用</span>
+            <span class="check">✓</span><span>{{ $t('ui.plans.multiDevice') }}</span>
           </li>
         </ul>
         <NButton
@@ -233,11 +230,11 @@ onMounted(load);
           >{{
             !canBuy(plan)
               ? plan.id === auth.userInfo?.plan_id
-                ? "此套餐暂不支持续费"
-                : "暂不可购买"
+                ? $t('ui.plans.noRenewal')
+                : $t('ui.plans.unavailable')
               : plan.id === auth.userInfo?.plan_id
-                ? "续费当前套餐"
-                : "选择此套餐"
+                ? $t('ui.plans.renew')
+                : $t('ui.plans.select')
           }}
           <span class="button-arrow">→</span></NButton
         ><button
@@ -246,20 +243,20 @@ onMounted(load);
           class="reset-link"
           @click="buy(plan, true)"
         >
-          流量用完了？¥{{ money(plan.reset_price) }} 重置流量
+          {{ $t('ui.plans.outOfData') }}{{ money(plan.reset_price) }} {{ $t('ui.account.resetData') }}
         </button>
       </article>
     </div>
     <div class="purchase-note">
       <div class="note-icon">i</div>
       <div>
-        <strong>购买前，了解这些小细节</strong>
+        <strong>{{ $t('ui.plans.checkoutInfo') }}</strong>
         <p>
-          账户余额和优惠码会自动抵扣，升级套餐的折抵金额以订单核对页为准。付款完成后，订阅会自动更新。
+          {{ $t('ui.plans.checkoutHelp') }}
         </p>
       </div>
       <button type="button" @click="router.push({ name: 'support' })">
-        需要帮助？ →
+        {{ $t('ui.plans.needHelp') }}
       </button>
     </div>
     <PurchaseModal
@@ -273,7 +270,7 @@ onMounted(load);
 </template>
 <style scoped>
 .plans-page {
-  color: #242539;
+  color: var(--text);
 }
 .catalog-intro {
   display: flex;
@@ -282,13 +279,7 @@ onMounted(load);
   gap: 24px;
   margin: 5px 0 33px;
 }
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 1.8px;
-  font-weight: 600;
-  color: #aaa7b9;
-}
-.catalog-intro h2 {
+.catalog-intro h1 {
   font-size: 27px;
   letter-spacing: -0.6px;
   font-weight: 650;
@@ -296,7 +287,7 @@ onMounted(load);
 }
 .catalog-intro p {
   font-size: 13px;
-  color: #9390a4;
+  color: var(--muted);
   margin: 0;
 }
 .catalog-bar {
@@ -315,19 +306,19 @@ onMounted(load);
 .small-label > span {
   width: 6px;
   height: 6px;
-  background: #7165e9;
+  background: var(--primary);
   border-radius: 50%;
 }
 .small-label b {
   font-size: 11px;
-  color: #a19bae;
-  background: #edeaf6;
+  color: var(--muted);
+  background: var(--lavender);
   padding: 1px 7px;
   border-radius: 6px;
 }
 .catalog-bar :deep(.n-button) {
   font-size: 11px;
-  color: #9690a5;
+  color: var(--muted);
 }
 .plan-grid {
   display: grid;
@@ -335,8 +326,8 @@ onMounted(load);
   gap: 19px;
 }
 .plan-card {
-  background: #fff;
-  border: 1px solid #eeecf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 24px;
   padding: 27px 25px 22px;
   display: flex;
@@ -351,7 +342,7 @@ onMounted(load);
   box-shadow: 0 12px 34px #34305408;
 }
 .plan-card.current {
-  border-color: #b5acf4;
+  border-color: var(--primary);
   box-shadow: 0 7px 25px #7165e910;
 }
 .plan-top {
@@ -363,35 +354,30 @@ onMounted(load);
   height: 49px;
   width: 49px;
   border-radius: 15px;
-  background: #eeeafa;
-  color: #9985d8;
+  background: var(--lavender);
+  color: var(--primary);
   display: grid;
   place-items: center;
 }
 .symbol-1 {
-  background: #eeeaff;
-  color: #8474e7;
+  background: var(--lavender);
+  color: var(--primary);
 }
 .symbol-2 {
-  background: #fff1e5;
-  color: #c49b6f;
-}
-.plan-index {
-  font-size: 12px;
-  color: #d8d4e2;
-  letter-spacing: 1px;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .plan-badge,
 .unavailable-badge {
-  background: #f0edff;
-  color: #8071d9;
+  background: var(--lavender);
+  color: var(--primary);
   padding: 5px 9px;
   border-radius: 7px;
   font-size: 10px;
 }
 .unavailable-badge {
-  color: #a7a0b1;
-  background: #f6f4f8;
+  color: var(--muted);
+  background: var(--surface-soft);
 }
 .plan-card h3 {
   font-size: 21px;
@@ -400,7 +386,7 @@ onMounted(load);
 }
 .plan-description {
   margin: 0;
-  color: #aaa4b5;
+  color: var(--muted);
   font-size: 12px;
 }
 .plan-price {
@@ -412,7 +398,7 @@ onMounted(load);
 }
 .plan-price > span {
   font-size: 18px;
-  color: #898197;
+  color: var(--muted);
   margin-right: 4px;
 }
 .plan-price strong {
@@ -427,7 +413,7 @@ onMounted(load);
 .plan-price em {
   font-style: normal;
   font-size: 11px;
-  color: #aaa3b7;
+  color: var(--muted);
   margin-left: 5px;
 }
 .period-selector {
@@ -439,20 +425,20 @@ onMounted(load);
 .period-selector button {
   border: 0;
   border-radius: 7px;
-  color: #a59eaf;
-  background: #f7f6fa;
+  color: var(--muted);
+  background: var(--surface-soft);
   padding: 6px 8px;
   font-size: 10px;
   cursor: pointer;
 }
 .period-selector button.active {
-  color: #8270de;
-  background: #eee9fd;
+  color: var(--primary);
+  background: var(--lavender);
   font-weight: 600;
 }
 .plan-divider {
   height: 1px;
-  background: #f1eef6;
+  background: var(--border);
   margin: 23px 0 21px;
 }
 .plan-features {
@@ -470,10 +456,10 @@ onMounted(load);
   gap: 9px;
   font-size: 11px;
   line-height: 1.8;
-  color: #8b839a;
+  color: var(--muted);
 }
 .check {
-  color: #9283d3;
+  color: var(--primary);
   font-size: 10px;
   flex-shrink: 0;
 }
@@ -493,39 +479,39 @@ onMounted(load);
 .reset-link {
   border: 0;
   background: transparent;
-  color: #9e91c4;
+  color: var(--primary);
   font-size: 10px;
   margin-top: 13px;
   cursor: pointer;
 }
 .purchase-note {
   margin-top: 26px;
-  border: 1px solid #ebe7f3;
+  border: 1px solid var(--border);
   border-radius: 17px;
   padding: 20px 23px;
   display: flex;
   align-items: center;
   gap: 14px;
-  background: #f3f1f9;
+  background: var(--surface-soft);
 }
 .note-icon {
   height: 30px;
   width: 30px;
   display: grid;
   place-items: center;
-  border: 1px solid #dcd5ee;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  color: #a296c2;
+  color: var(--primary);
   flex-shrink: 0;
 }
 .purchase-note strong {
   font-size: 12px;
   font-weight: 550;
-  color: #857a9e;
+  color: var(--text);
 }
 .purchase-note p {
   font-size: 11px;
-  color: #aca1ba;
+  color: var(--muted);
   line-height: 1.7;
   margin: 5px 0 0;
 }
@@ -533,13 +519,13 @@ onMounted(load);
   border: 0;
   white-space: nowrap;
   background: transparent;
-  color: #9b8db8;
+  color: var(--primary);
   font-size: 11px;
   margin-left: auto;
   cursor: pointer;
 }
 .empty-card {
-  background: white;
+  background: var(--surface);
   padding: 70px 20px;
   border-radius: 24px;
 }
@@ -555,7 +541,7 @@ onMounted(load);
   .catalog-intro {
     align-items: start;
   }
-  .catalog-intro h2 {
+  .catalog-intro h1 {
     font-size: 23px;
   }
   .purchase-note {

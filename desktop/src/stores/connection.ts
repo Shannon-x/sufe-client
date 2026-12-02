@@ -9,6 +9,8 @@ import { ref, computed, type Ref } from "vue";
 import { listen } from "@/platform";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api } from "@/api";
+import { useNodePreferences } from "./nodePreferences";
+import { nodeRoute, automaticGroup } from "@/utils/groupSelection";
 import { i18n } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 import type {
@@ -121,6 +123,7 @@ export const useConnectionStore = defineStore("connection", () => {
 
   function applyState(next: ConnectionState) {
     if (disconnecting && (next.kind === 'connected' || next.kind === 'connecting')) return;
+    const wasConnected = isConnected.value;
     stateRevision++;
     state.value = next;
     if (next.kind === 'connected') {
@@ -128,7 +131,7 @@ export const useConnectionStore = defineStore("connection", () => {
       lastKernelLog.value = null;
       reconnecting.value = false;
       startTrafficPoll();
-      void refreshProxies().then(() => restoreSelections());
+      if (!wasConnected) void refreshProxies().then(() => restoreSelections());
     } else {
       stopTrafficPoll();
       proxyRequest++;
@@ -209,7 +212,7 @@ export const useConnectionStore = defineStore("connection", () => {
   async function connect() {
     const owner = auth.session, lifecycle = generation;
     if (cleanup) await cleanup;
-    if (!auth.session) throw new Error('请先登录后再连接。');
+    if (!auth.session) throw new Error(i18n.global.t('ui.connection.signInFirst'));
     if (owner !== auth.session || lifecycle !== generation) return;
     if (!active) await hydrate();
     if (owner !== auth.session || lifecycle !== generation || !active || isBusy.value || isConnected.value) return;
@@ -321,13 +324,41 @@ export const useConnectionStore = defineStore("connection", () => {
     }
   }
 
+  function selectionKey(group: string) {
+    return "sufe.selection." + JSON.stringify([auth.session?.email ?? "", group]);
+  }
+
+  function savedSelection(group: string) {
+    try {
+      const key = selectionKey(group), saved = localStorage.getItem(key);
+      if (saved !== null) return saved;
+      const oldKey = `xboard.sel.${group}`, legacy = localStorage.getItem(oldKey);
+      if (legacy !== null) {
+        localStorage.setItem(key, legacy);
+        localStorage.removeItem(oldKey);
+      }
+      return legacy;
+    } catch { return null; }
+  }
+
   async function selectProxy(group: string, name: string) {
     if (!active || !auth.session || !isConnected.value) return;
     const version = generation;
     await api.selectProxy(group, name);
     if (!live(version) || !isConnected.value) return;
-    try { localStorage.setItem(`xboard.sel.${group}`, name); } catch { /* Optional persistence. */ }
+    try { localStorage.setItem(selectionKey(group), name); } catch { /* Optional persistence. */ }
     await refreshProxies();
+  }
+
+  async function selectNode(name: string) {
+    if (!active || !auth.session || !isConnected.value) throw new Error(i18n.global.t("nodeViews.unavailable"));
+    const route = nodeRoute(primaryGroup.value, proxies.value, name);
+    if (!route) throw new Error(i18n.global.t("nodeViews.unavailable"));
+    const version = generation;
+    for (const { group, member } of route) {
+      if (!live(version) || !isConnected.value || disconnecting) throw new Error(i18n.global.t("nodeViews.unavailable"));
+      if ((automaticGroup(group) ? group.fixed : group.now) !== member) await selectProxy(group.name, member);
+    }
   }
 
   async function restoreSelections() {
@@ -335,13 +366,21 @@ export const useConnectionStore = defineStore("connection", () => {
     let changed = false;
     for (const group of proxies.value) {
       if (!live(version) || !isConnected.value || disconnecting) return;
-      let saved: string | null = null;
-      try { saved = localStorage.getItem(`xboard.sel.${group.name}`); } catch { /* Optional persistence. */ }
-      if (saved && saved !== group.now && group.all.includes(saved)) {
+      const saved = savedSelection(group.name);
+      const current = automaticGroup(group) ? group.fixed : group.now;
+      if (saved !== null && saved !== (current ?? "") && (group.all.includes(saved) || (!saved && automaticGroup(group)))) {
         try { await api.selectProxy(group.name, saved); changed = true; } catch { /* Node may be unavailable. */ }
       }
     }
     if (changed && live(version) && isConnected.value) await refreshProxies();
+    if (!live(version) || !isConnected.value || disconnecting) return;
+    const preferences = useNodePreferences();
+    const pending = preferences.pending;
+    if (!pending) return;
+    try {
+      await selectNode(pending);
+      if (live(version) && preferences.pending === pending) preferences.select(pending);
+    } catch { /* Subscription may have changed since the offline selection. */ }
   }
 
   function startTrafficPoll() {
@@ -427,6 +466,7 @@ export const useConnectionStore = defineStore("connection", () => {
     setOutboundMode,
     refreshProxies,
     selectProxy,
+    selectNode,
     dispose,
     endSession,
   };

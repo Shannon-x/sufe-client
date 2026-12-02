@@ -106,6 +106,7 @@ export interface HotkeyBinding {
 
 // What the system tray menu displays; pushed by the frontend on change.
 export interface TraySnapshot {
+  locale: "en-US" | "zh-CN";
   signed_in: boolean;
   connected: boolean;
   busy: boolean;
@@ -185,6 +186,7 @@ export interface ProxyGroup {
   name: string;
   type: string;
   now?: string | null;
+  fixed?: string | null;
   all: string[];
 }
 
@@ -379,4 +381,17 @@ export interface TicketDetail {
   message: TicketMessage[];
   created_at: number | null;
   updated_at: number | null;
+}
+
+export interface NetworkSettings {
+  mixed_port: number | null;
+  allow_lan: boolean;
+  ipv6: boolean;
+  log_level: "silent" | "error" | "warning" | "info" | "debug";
+  bypass_domains: string[];
+}
+
+export interface ServiceProbe {
+  name: string;
+  status: number | null;
 }

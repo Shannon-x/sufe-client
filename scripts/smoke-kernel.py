@@ -67,9 +67,13 @@ rules:
                     raise RuntimeError(f"Kernel exited early: {binary.name}")
                 try:
                     version = request("/version")
-                    break
+                    # The REST listener can answer /version before the profile
+                    # has finished loading. Wait for the configured selector.
+                    if "Sufe" in request("/proxies").get("proxies", {}):
+                        break
                 except (urllib.error.URLError, TimeoutError):
-                    time.sleep(0.1)
+                    pass
+                time.sleep(0.1)
             else:
                 raise RuntimeError("Controller did not become ready")
             try:

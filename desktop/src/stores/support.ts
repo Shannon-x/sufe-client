@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import {
@@ -15,7 +16,7 @@ import { useAuthStore } from "@/stores/auth";
 function readableError(error: unknown): string {
   return error && typeof error === "object" && "message" in error
     ? String(error.message)
-    : "暂时无法连接客服，请稍后重试。";
+    : i18n.global.t('ui.support.supportUnavailable');
 }
 export const useSupportStore = defineStore("support", () => {
   const features = useFeaturesStore();
@@ -167,8 +168,8 @@ export const useSupportStore = defineStore("support", () => {
     try {
       if (await isPermissionGranted())
         sendNotification({
-          title: "客户支持有新回复",
-          body: "打开客户端查看客服消息。",
+          title: i18n.global.t('ui.support.newReply'),
+          body: i18n.global.t('ui.support.openClient'),
         });
     } catch {}
   }
@@ -205,7 +206,7 @@ export const useSupportStore = defineStore("support", () => {
             document.visibilityState === "visible"
           )
         )
-          void notify(fresh[fresh.length - 1].content || "客服发送了一个附件");
+          void notify(fresh[fresh.length - 1].content || i18n.global.t('ui.support.newAttachment'));
       }
       error.value = "";
       failures = 0;
@@ -259,7 +260,7 @@ export const useSupportStore = defineStore("support", () => {
       return true;
     } catch (e) {
       if (version === epoch)
-        error.value = `${readableError(e)} 发送结果尚未确认，请刷新会话后再决定是否重试。`;
+        error.value = i18n.global.t('ui.support.deliveryUnconfirmed', { value: readableError(e) });
       return false;
     } finally {
       if (version === epoch) sending.value = false;

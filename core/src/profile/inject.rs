@@ -7,6 +7,7 @@
 //! (the cached file would otherwise leak the controller secret) and so the
 //! controller URL is predictable on our side.
 
+use super::network::NetworkSettings;
 use serde_yaml::{Mapping, Value};
 
 use crate::error::{Result, XboardError};
@@ -50,7 +51,7 @@ pub fn patch_mihomo(
     mixed_port: u16,
     mode: TunnelMode,
 ) -> Result<String> {
-    patch_mihomo_inner(yaml, external_controller, secret, mixed_port, mode, None)
+    patch_mihomo_with_tun_fd(yaml, external_controller, secret, mixed_port, mode, None)
 }
 
 /// Like [`patch_mihomo`] but for a mobile host (Android `VpnService` / iOS NE)
@@ -69,16 +70,25 @@ pub fn patch_mihomo_with_tun_fd(
     mode: TunnelMode,
     tun_fd: Option<i32>,
 ) -> Result<String> {
-    patch_mihomo_inner(yaml, external_controller, secret, mixed_port, mode, tun_fd)
+    patch_mihomo_with_settings(
+        yaml,
+        external_controller,
+        secret,
+        mixed_port,
+        mode,
+        tun_fd,
+        &NetworkSettings::default(),
+    )
 }
 
-fn patch_mihomo_inner(
+pub(crate) fn patch_mihomo_with_settings(
     yaml: &str,
     external_controller: &str,
     secret: &str,
     mixed_port: u16,
     mode: TunnelMode,
     tun_fd: Option<i32>,
+    settings: &NetworkSettings,
 ) -> Result<String> {
     // Empty input -> start from a blank mapping. The fetcher should never hand
     // us a non-mapping document but be defensive.
@@ -106,7 +116,28 @@ fn patch_mihomo_inner(
         Value::String("mixed-port".into()),
         Value::Number(mixed_port.into()),
     );
-    doc.insert(Value::String("allow-lan".into()), Value::Bool(false));
+    let share = settings.allow_lan && mode == TunnelMode::SystemProxy;
+    doc.insert("allow-lan".into(), Value::Bool(share));
+    doc.insert(
+        "bind-address".into(),
+        Value::String(if share { "*" } else { "127.0.0.1" }.into()),
+    );
+    if share {
+        // Limit the mixed listener to loopback and private LAN clients.
+        let local_networks = [
+            "127.0.0.0/8",
+            "::1/128",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "fc00::/7",
+            "fe80::/10",
+        ];
+        doc.insert(
+            "lan-allowed-ips".into(),
+            serde_yaml::to_value(local_networks)?,
+        );
+    }
     let mut profile = doc
         .get(Value::String("profile".into()))
         .and_then(Value::as_mapping)
@@ -117,10 +148,11 @@ fn patch_mihomo_inner(
     doc.insert(Value::String("profile".into()), Value::Mapping(profile));
     doc.insert(
         Value::String("log-level".into()),
-        Value::String("info".into()),
+        serde_yaml::to_value(&settings.log_level)?,
     );
     // IPv6 must be on, otherwise v6 traffic bypasses TUN and goes direct.
-    doc.insert(Value::String("ipv6".into()), Value::Bool(true));
+    let ipv6 = mode == TunnelMode::Tun || settings.ipv6;
+    doc.insert(Value::String("ipv6".into()), Value::Bool(ipv6));
 
     let mut tun = doc
         .get(Value::String("tun".into()))
@@ -244,6 +276,11 @@ fn patch_mihomo_inner(
     doc.insert(Value::String("tun".into()), Value::Mapping(tun));
 
     patch_dns(&mut doc);
+    if !ipv6 {
+        if let Some(dns) = doc.get_mut("dns").and_then(Value::as_mapping_mut) {
+            dns.insert("ipv6".into(), Value::Bool(false));
+        }
+    }
 
     // Auto-shunt: if the subscription didn't ship its own routing rules, inject
     // a sensible default — block ads, send CN traffic direct, foreign through
@@ -487,6 +524,40 @@ mod tests {
         match serde_yaml::from_str::<Value>(out).unwrap() {
             Value::Mapping(m) => m,
             other => panic!("expected mapping, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn proxy_preferences_apply_to_mixed_inbound_but_keep_tun_local() {
+        let settings = NetworkSettings {
+            allow_lan: true,
+            ipv6: false,
+            log_level: crate::profile::network::LogLevel::Warning,
+            ..Default::default()
+        };
+        for mode in [TunnelMode::Tun, TunnelMode::SystemProxy] {
+            let yaml = patch_mihomo_with_settings(
+                "dns: {ipv6: true}",
+                "127.0.0.1:9090",
+                "secret",
+                12789,
+                mode,
+                None,
+                &settings,
+            )
+            .unwrap();
+            let doc: Value = serde_yaml::from_str(&yaml).unwrap();
+            let share = mode == TunnelMode::SystemProxy;
+            assert_eq!(doc["mixed-port"].as_u64(), Some(12789));
+            assert_eq!(doc["allow-lan"].as_bool(), Some(share));
+            assert_eq!(doc["external-controller"].as_str(), Some("127.0.0.1:9090"));
+            assert_eq!(doc["ipv6"].as_bool(), Some(!share));
+            assert_eq!(doc["dns"]["ipv6"].as_bool(), Some(!share));
+            assert_eq!(doc["log-level"].as_str(), Some("warning"));
+            assert_eq!(
+                doc["bind-address"].as_str(),
+                Some(if share { "*" } else { "127.0.0.1" })
+            );
         }
     }
 

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-test.use({ channel: "chrome", viewport: { width: 1365, height: 950 } });
+test.use({ viewport: { width: 1365, height: 950 } });
 const base = process.env.SUFE_TEST_URL || "http://127.0.0.1:1420";
 test("plain browser releases startup veil and shows a usable login form", async ({
   page,

@@ -9,7 +9,7 @@
     <string name="app_tagline">High-performance multi-platform proxy client based on mihomo</string>
 
     <!-- Login -->
-    <string name="login_heading">Sign in to Xboard</string>
+    <string name="login_heading">Sign in to Sufe</string>
     <string name="login_email">Email</string>
     <string name="login_password">Password</string>
     <string name="login_submit">Sign in</string>
@@ -250,7 +250,7 @@
     <string name="connect_log_refresh">Refresh</string>
     <string name="connect_log_empty">No logs — kernel may not have started yet.</string>
     <string name="connect_vpn_permission_denied">User denied VPN permission. TUN mode unavailable.</string>
-    <string name="connect_vpn_notification_title">Xboard connected</string>
+    <string name="connect_vpn_notification_title">Sufe connected</string>
     <string name="connect_vpn_notification_text">Node: %1$s</string>
     <string name="connect_vpn_notification_channel">VPN connection</string>
 
@@ -274,4 +274,24 @@
     <string name="error_api">Server rejected request: %1$s</string>
     <string name="error_other">%1$s</string>
 
+    <string name="nav_overview">Overview</string>
+    <string name="nav_nodes">Nodes</string>
+    <string name="nav_plans">Plans</string>
+    <string name="nav_support">Support</string>
+    <string name="nav_account">Account</string>
+    <string name="action_back">Back</string>
+    <string name="action_preferences">Preferences</string>
+    <string name="action_show_password">Show password</string>
+    <string name="action_hide_password">Hide password</string>
+    <string name="connect_action_start">Connect</string>
+    <string name="connect_action_stop">Disconnect</string>
+    <string name="connect_action_wait">Connecting…</string>
+    <string name="connect_node_default">Automatic</string>
+    <string name="connect_status_fallback">Switching to system proxy…</string>
+    <string name="home_select_node">Select node</string>
+    <string name="home_custom_rules">Routing rules</string>
+    <string name="home_support_unread">Support · Unread (%1$d)</string>
+    <string name="connect_test_progress">Testing…</string>
+    <string name="connect_latency_failed">Failed</string>
+    <string name="home_sub_expiry">Expires %1$s</string>
 </resources>

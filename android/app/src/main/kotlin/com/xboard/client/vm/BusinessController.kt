@@ -81,7 +81,7 @@ class BusinessController(
             if (firstConfig) refreshAccount()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-                if (current(version) && error is FfiException.Unauthorized) onExpired()
+            if (current(version) && error is FfiException.Unauthorized) onExpired()
             if (current(version)) _state.update { it.copy(configLoading = false, configError = error.message ?: "配置加载失败，请重试") }
         }
     }
@@ -158,7 +158,7 @@ class BusinessController(
             if (allowed("invite", version, flags)) _state.update { it.copy(inviteCodes = codes, inviteStats = (0 until stat.length()).map { i -> stat.optLong(i) }, inviteError = null) }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-                if (current(version) && error is FfiException.Unauthorized) onExpired()
+            if (current(version) && error is FfiException.Unauthorized) onExpired()
             if (current(version)) _state.update { it.copy(inviteError = error.message ?: "邀请信息加载失败") }
         }
     }
@@ -261,7 +261,7 @@ class BusinessController(
             _state.update { it.copy(conversations = conversations, conversationId = selected, messages = messages, chatError = null) }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-                if (current(version) && error is FfiException.Unauthorized) onExpired()
+            if (current(version) && error is FfiException.Unauthorized) onExpired()
             if (current(version)) _state.update { it.copy(chatError = error.message ?: "客服暂时无法连接，请重试") }
         } finally { if (current(version) && request == chatRequest) _state.update { it.copy(chatBusy = false) } }
     }

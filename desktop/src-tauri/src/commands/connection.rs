@@ -223,6 +223,13 @@ async fn lookup_geo_via_mixed_proxy(mixed_port: u16, node: &str) -> CommandResul
         .build()
         .map_err(|e| CommandError::new("geo_client", e.to_string()))?;
 
+    lookup_exit_geo(&client, node).await
+}
+
+pub(super) async fn lookup_exit_geo(
+    client: &reqwest::Client,
+    node: &str,
+) -> CommandResult<NodeGeo> {
     let services = [
         ("ipwho.is", "https://ipwho.is/"),
         ("ipapi.co", "https://ipapi.co/json/"),
@@ -250,12 +257,13 @@ async fn lookup_geo_via_mixed_proxy(mixed_port: u16, node: &str) -> CommandResul
 
 fn parse_geo_json(node: &str, source: &str, json: &Value) -> CommandResult<NodeGeo> {
     let ip = string_field(json, &["ip", "query"])
-        .ok_or_else(|| CommandError::new("geo_parse", "定位结果缺少 IP"))?;
+        .filter(|value| value.parse::<IpAddr>().is_ok())
+        .ok_or_else(|| CommandError::new("geo_parse", "定位结果缺少有效 IP"))?;
     let lat = number_field(json, &["latitude", "lat"])
         .ok_or_else(|| CommandError::new("geo_parse", "定位结果缺少纬度"))?;
     let lon = number_field(json, &["longitude", "lon"])
         .ok_or_else(|| CommandError::new("geo_parse", "定位结果缺少经度"))?;
-    let country = string_field(json, &["country", "country_name"]).unwrap_or_default();
+    let country = string_field(json, &["country_name", "country"]).unwrap_or_default();
     let city = string_field(json, &["city"]).unwrap_or_default();
     let isp = string_field(json, &["connection.isp", "org", "isp"]);
 

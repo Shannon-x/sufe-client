@@ -46,8 +46,8 @@ use super::launcher::{
 use crate::error::{Result, XboardError};
 use crate::profile::custom_rules::{apply_custom_rules, validate_rules, CustomRule};
 use crate::profile::{
-    apply_outbound_mode, patch_mihomo_with_tun_fd, OutboundMode, ProfileFetcher,
-    TunnelMode as ProfileTunnelMode, GLOBAL_GROUP,
+    apply_outbound_mode, inject::patch_mihomo_with_settings, network::NetworkSettings,
+    OutboundMode, ProfileFetcher, TunnelMode as ProfileTunnelMode, GLOBAL_GROUP,
 };
 use crate::tunnel::{ProxyEndpoint, SystemProxySetter};
 
@@ -217,6 +217,7 @@ pub struct KernelManager {
     /// the profile on every connect and, where the control plane allows it,
     /// patched into the running kernel.
     outbound_mode: RwLock<OutboundMode>,
+    network_settings: RwLock<NetworkSettings>,
     primary_group: RwLock<Option<String>>,
     /// Live launch handle while connected. Taken on disconnect and handed
     /// back to `launcher.stop`. `Arc` so the supervisor can reap it on crash.
@@ -296,6 +297,7 @@ impl KernelManager {
             health,
             requested_mode: RwLock::new(TunnelMode::default()),
             outbound_mode: RwLock::new(OutboundMode::default()),
+            network_settings: RwLock::new(NetworkSettings::default()),
             primary_group: RwLock::new(None),
             handle: Arc::new(RwLock::new(None)),
             supervisor_task: parking_lot::Mutex::new(None),
@@ -519,6 +521,10 @@ impl KernelManager {
         self.driver.rules().await
     }
 
+    pub fn set_network_settings(&self, settings: NetworkSettings) {
+        *self.network_settings.write() = settings;
+    }
+
     pub fn mixed_port(&self) -> u16 {
         *self.mixed_port.read()
     }
@@ -592,17 +598,6 @@ impl KernelManager {
         // Remember the URL so `reconnect()` (and the host's auto-reconnect on
         // a kernel crash) can re-establish without the caller re-supplying it.
         *self.last_subscribe_url.write() = Some(subscribe_url.to_string());
-
-        // Pick fresh free ports each connect so we never collide with another
-        // Clash app (or our own previous instance mid-teardown) on the fixed
-        // 9090/7890. Falls back to whatever's currently set if the OS can't
-        // hand us two distinct free ports (extremely unlikely).
-        if let Some((controller_port, mixed)) = pick_two_free_ports() {
-            *self.controller_addr.write() = format!("127.0.0.1:{controller_port}");
-            *self.mixed_port.write() = mixed;
-        }
-        let controller_addr = self.controller_addr.read().clone();
-        let mixed_port = *self.mixed_port.read();
 
         // Phase A: fetch subscription text — retry on transient network /
         // backend hiccups, fail fast on auth / 4xx (XboardError::Unauthorized).
@@ -682,6 +677,20 @@ impl KernelManager {
             stage: ConnectStage::Writing,
             mode: final_mode,
         });
+        let settings = self.network_settings.read().clone();
+        let bind = if requested == TunnelMode::SystemProxy && settings.allow_lan {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let (controller_port, mixed_port) = match allocate_ports(bind, settings.mixed_port) {
+            Ok(pair) => pair,
+            Err(e) => return self.fail(requested, format!("无法绑定代理或控制端口：{e}")),
+        };
+        let controller_addr = format!("127.0.0.1:{controller_port}");
+        *self.controller_addr.write() = controller_addr.clone();
+        *self.mixed_port.write() = mixed_port;
+
         let session_secret = match generate_secret() {
             Ok(s) => s,
             Err(e) => return self.fail(final_mode, format!("generate secret: {e}")),
@@ -690,13 +699,14 @@ impl KernelManager {
         // TUN fd out-of-band and stashes it via `set_tun_fd` before connect;
         // desktop leaves it `None` and mihomo opens its own device.
         let tun_fd = *self.tun_fd.read();
-        let patched = match patch_mihomo_with_tun_fd(
+        let patched = match patch_mihomo_with_settings(
             &yaml,
             &controller_addr,
             &session_secret,
             mixed_port,
             final_mode.into(),
             tun_fd,
+            &settings,
         ) {
             Ok(y) => y,
             Err(e) => return self.fail(final_mode, format!("patch yaml: {e}")),
@@ -746,6 +756,7 @@ impl KernelManager {
             mode: final_mode,
         });
         let spec_template = KernelSpawnSpec {
+            mode: final_mode,
             exec_path: self.binary_path.clone(),
             work_dir: self.work_dir.clone(),
             cfg_path,
@@ -786,13 +797,18 @@ impl KernelManager {
             controller_addr: controller_addr.clone(),
             controller_secret: session_secret.clone(),
         };
-        if let Err(e) = self.driver.start(&cfg).await {
-            // Roll back the spawn — driver failed to attach.
+        let ready = async {
+            self.driver.start(&cfg).await?;
+            self.driver.wait_for_mixed_port(mixed_port).await
+        }
+        .await;
+        if let Err(e) = ready {
+            let _ = self.driver.stop().await;
             let pending = self.handle.write().take();
             if let Some(h) = pending {
                 let _ = self.launcher.stop(h).await;
             }
-            return self.fail(final_mode, format!("driver attach: {e}"));
+            return self.fail_result(final_mode, format!("driver attach: {e}"));
         }
         // Remember the secret so the supervisor's /version heartbeat can
         // authenticate. Cleared in disconnect().
@@ -816,7 +832,10 @@ impl KernelManager {
                 let endpoint = ProxyEndpoint {
                     host: "127.0.0.1".into(),
                     port: mixed_port,
-                    bypass: default_bypass(),
+                    bypass: default_bypass()
+                        .into_iter()
+                        .chain(settings.bypass_domains)
+                        .collect(),
                 };
                 if let Err(e) = setter.set(&endpoint) {
                     let _ = self.driver.stop().await;
@@ -824,7 +843,7 @@ impl KernelManager {
                     if let Some(h) = pending {
                         let _ = self.launcher.stop(h).await;
                     }
-                    return self.fail(final_mode, format!("set system proxy: {e}"));
+                    return self.fail_result(final_mode, format!("set system proxy: {e}"));
                 }
                 // Guard the OS proxy against being clobbered by other apps.
                 self.start_sysproxy_guard(endpoint);
@@ -834,7 +853,7 @@ impl KernelManager {
                 if let Some(h) = pending {
                     let _ = self.launcher.stop(h).await;
                 }
-                return self.fail(
+                return self.fail_result(
                     final_mode,
                     "system-proxy fallback selected but no proxy setter installed".into(),
                 );
@@ -1248,27 +1267,12 @@ fn subscription_has_nodes(yaml: &str) -> bool {
         .is_some_and(|seq| !seq.is_empty())
 }
 
-/// Bind `127.0.0.1:0` and read back the port the OS assigned, then release it.
-/// There's a tiny TOCTOU window before mihomo re-binds, but it's vastly safer
-/// than a hard-coded port that collides with every other Clash app.
-fn pick_free_port() -> Option<u16> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
-    drop(listener);
-    Some(port)
-}
-
-/// Two *distinct* free ports — for the external controller and the mixed
-/// inbound. Returns `None` if the OS won't hand us two different ports.
-fn pick_two_free_ports() -> Option<(u16, u16)> {
-    let a = pick_free_port()?;
-    for _ in 0..5 {
-        let b = pick_free_port()?;
-        if b != a {
-            return Some((a, b));
-        }
-    }
-    None
+/// Hold both reservations concurrently so the controller and user-selected
+/// proxy port cannot collide. Mihomo takes over both sockets at startup.
+fn allocate_ports(bind: &str, requested: Option<u16>) -> std::io::Result<(u16, u16)> {
+    let mixed = std::net::TcpListener::bind((bind, requested.unwrap_or(0)))?;
+    let controller = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    Ok((controller.local_addr()?.port(), mixed.local_addr()?.port()))
 }
 
 fn generate_secret() -> std::result::Result<String, ring::error::Unspecified> {

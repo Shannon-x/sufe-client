@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { listen } from "@/platform";
@@ -83,12 +84,12 @@ export const useAuthStore = defineStore("auth", () => {
   }) {
     const version = ++generation;
     const summary = await api.login(args);
-    if (version !== generation) throw new Error("登录状态已变化，请重试。");
+    if (version !== generation) throw new Error(i18n.global.t('ui.auth.sessionChanged'));
     userInfo.value = null;
     subscribe.value = null;
     session.value = summary;
     await Promise.allSettled([refreshUser(), refreshSubscribe()]);
-    if (version !== generation) throw new Error("登录已失效，请重新登录。");
+    if (version !== generation) throw new Error(i18n.global.t('ui.auth.sessionExpired'));
     return summary;
   }
 
@@ -102,12 +103,12 @@ export const useAuthStore = defineStore("auth", () => {
   }) {
     const version = ++generation;
     const summary = await api.register(args);
-    if (version !== generation) throw new Error("登录状态已变化，请重试。");
+    if (version !== generation) throw new Error(i18n.global.t('ui.auth.sessionChanged'));
     userInfo.value = null;
     subscribe.value = null;
     session.value = summary;
     await Promise.allSettled([refreshUser(), refreshSubscribe()]);
-    if (version !== generation) throw new Error("登录已失效，请重新登录。");
+    if (version !== generation) throw new Error(i18n.global.t('ui.auth.sessionExpired'));
     return summary;
   }
 

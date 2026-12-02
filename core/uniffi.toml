@@ -4,6 +4,7 @@
 package_name = "com.xboard.client.core"
 cdylib_name = "xboard_core"
 generate_immutable_records = true
+android_cleaner = true
 
 [bindings.swift]
 cdylib_name = "xboard_core"

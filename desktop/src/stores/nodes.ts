@@ -7,6 +7,8 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { api } from "@/api";
+import { formatError } from "@/utils/error";
+import { i18n } from "@/i18n";
 import type { NodePreview } from "@/types";
 import { locateNode, type GeoPoint } from "@/utils/geo";
 
@@ -88,7 +90,7 @@ export const useNodesStore = defineStore("nodes", () => {
       raw.value = snapshot;
       fetchedAt.value = Date.now();
     } catch (err) {
-      if (version === generation) lastError.value = err instanceof Error ? err.message : String(err);
+      if (version === generation) lastError.value = formatError(err, i18n.global.t);
     } finally {
       if (version === generation) loading.value = false;
     }

@@ -78,6 +78,8 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -115,16 +117,14 @@ android {
         }
     }
 
-    // Surface lint warnings at build time, but don't fail the build —
-    // we have detekt for the strict pass (M6 CI).
-    lint {
-        abortOnError = false
-        warningsAsErrors = false
-    }
 }
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     // Core / lifecycle / activity
     implementation(libs.androidx.core.ktx)
@@ -168,7 +168,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     // Render payment QR payloads locally; no third-party image service.
-    implementation("com.google.zxing:core:3.5.3")
+    implementation(libs.zxing)
 }
 
 // ---------------------------------------------------------------------------
