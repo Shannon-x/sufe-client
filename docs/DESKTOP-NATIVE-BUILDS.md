@@ -44,6 +44,8 @@ AppImage 所在桌面需提供 `pkexec` / polkit 认证代理及 `setcap`（Debi
 
 ## 本地与云端命令
 
+Rust 固定为 **1.98.1**（工作流里的 `RUST_TOOLCHAIN`）。较新的 Rust（实测 1.100.1，1.98.1 正常）中 Cargo 改变了构建脚本输出目录的结构，当前锁定的 tauri-build 2.6.1 仍按旧结构推算目标目录，会把 sidecar 复制到 `target/<triple>/release/build/` 下。macOS 因此在删除同名的 `build/xboard-helper` 目录时报 `Operation not permitted`；其它平台构建不报错，但内核同样被复制到错误位置，本地 `tauri dev` 可能找不到它。本地构建请用 `rustup toolchain install 1.98.1` 后加 `cargo +1.98.1`，或在仓库目录执行 `rustup override set 1.98.1`。以后升级 Tauri 时一并评估能否放开。
+
 ```sh
 python3 -m unittest discover -s scripts/tests -v
 # Apple Silicon；Intel 使用 x86_64-apple-darwin。
