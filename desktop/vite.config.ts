@@ -41,6 +41,19 @@ export default defineConfig(async () => ({
       process.env.TAURI_ENV_PLATFORM === "windows"
         ? "chrome105"
         : "safari14",
+    rollupOptions: {
+      output: {
+        // These imports are plain, shared copy. Keep their content hash stable
+        // across shell changes while both languages remain available offline.
+        manualChunks: {
+          "locale-messages": [
+            "./src/i18n/zh-CN", "./src/i18n/en-US",
+            "./src/i18n/client-zh", "./src/i18n/client-en",
+            "./src/i18n/workspace", "./src/i18n/nodeViews",
+          ],
+        },
+      },
+    },
     minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },

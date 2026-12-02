@@ -1,20 +1,36 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { useAuthStore } from "./auth";
 export const useNodePreferences = defineStore("nodePreferences", () => {
   const auth = useAuthStore();
   const revision = ref(0);
-  const latency = ref<Record<string, number | null>>({});
+  const latency = ref<Record<string, number | null>>(Object.create(null));
   const key = computed(() => `sufe.nodes.${auth.session?.email || "guest"}`);
-  function read(): { favorite: string[]; selected: string | null } {
+  watch(
+    key,
+    () => {
+      latency.value = Object.create(null);
+    },
+    { flush: "sync" },
+  );
+  function read(): {
+    favorite: string[];
+    selected: string | null;
+    pending: string | null;
+  } {
     revision.value;
     try {
+      const stored = JSON.parse(localStorage.getItem(key.value) || "{}");
       return {
-        ...{ favorite: [], selected: null },
-        ...JSON.parse(localStorage.getItem(key.value) || "{}"),
+        favorite: Array.isArray(stored?.favorite) ? stored.favorite : [],
+        selected: stored?.selected ?? null,
+        pending:
+          stored && "pending" in stored
+            ? stored.pending
+            : (stored?.selected ?? null),
       };
     } catch {
-      return { favorite: [], selected: null };
+      return { favorite: [], selected: null, pending: null };
     }
   }
   const favorites = computed(() => read().favorite);
@@ -30,8 +46,17 @@ export const useNodePreferences = defineStore("nodePreferences", () => {
       : [...v.favorite, name];
     save(v);
   }
-  function select(name: string) {
-    save({ ...read(), selected: name });
+  const pending = computed(() => read().pending);
+  function select(name: string, nextConnection = false) {
+    save({ ...read(), selected: name, pending: nextConnection ? name : null });
   }
-  return { latency, favorites, selected, toggleFavorite, select };
+  return {
+    accountKey: key,
+    latency,
+    favorites,
+    selected,
+    pending,
+    toggleFavorite,
+    select,
+  };
 });

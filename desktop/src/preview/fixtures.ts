@@ -1,4 +1,4 @@
-import type { ConnectionState, Plan } from "@/types";
+import type { ConnectionState, NetworkSettings, Plan } from "@/types";
 const GiB = 1024 ** 3;
 const names = [
   "香港 · 优选 01",
@@ -12,6 +12,11 @@ const names = [
 ];
 let connection: ConnectionState = { kind: "disconnected" };
 let selected = names[0];
+let mediaSelection = names[1];
+const pinned: Record<string, string> = { Auto: "", Backup: "" };
+let network: NetworkSettings = {
+  mixed_port: null, allow_lan: false, ipv6: true, log_level: "info", bypass_domains: [],
+};
 let tick = 0;
 let mode = "system_proxy";
 let outbound = "rule";
@@ -83,6 +88,17 @@ export async function previewInvoke(
       subscribe_token: "preview-only",
     },
     check_login: true,
+    network_settings: network,
+    exit_location: {
+      ip: connection.kind === "connected" && outbound !== "direct" ? "203.0.113.8" : "192.0.2.42",
+      country: connection.kind === "connected" && outbound !== "direct" ? "SG" : "CN",
+      city: "", source: "preview", node: "", lat: 0, lon: 0, isp: null,
+    },
+    check_services: [
+      { name: "ChatGPT", status: 200 },
+      { name: "Claude", status: 403 },
+      { name: "Gemini", status: null },
+    ],
     current_user: {
       email: "hello@sufe.example",
       balance: 5000,
@@ -140,6 +156,9 @@ export async function previewInvoke(
     })),
     proxies: [
       { name: "选择节点", type: "Selector", now: selected, all: names },
+      { name: "Media", type: "Selector", now: mediaSelection, all: names },
+      { name: "Auto", type: "URLTest", now: pinned.Auto || names[0], fixed: pinned.Auto, all: names },
+      { name: "Backup", type: "Fallback", now: pinned.Backup || names[2], fixed: pinned.Backup, all: names },
     ],
     fetch_plans: plans,
     fetch_orders: [],
@@ -194,7 +213,7 @@ export async function previewInvoke(
       work_dir: "界面预览",
     },
     app_version: "0.2.0",
-    core_version: "0.2.0",
+    core_version: "0.1.0",
     proxy_guard_enabled: true,
     outbound_mode: outbound,
     launch_settings: launch,
@@ -216,6 +235,7 @@ export async function previewInvoke(
     gift_card_history: [],
     fetch_invites: { codes: [], stat: [0, 0, 0, 0, 0] },
   };
+  if (command === "preview_subscribe_groups") return (read.proxies as {name: string; type: string; all: string[]}[]).map(({name, type, all}) => ({name, type, all, now: null}));
   if (command in read) return structuredClone(read[command]);
   if (command === "connect" || command === "reconnect") {
     connection = {
@@ -229,7 +249,7 @@ export async function previewInvoke(
       kind: "connected",
       since: new Date().toISOString(),
       mode: mode as "system_proxy",
-      mixed_port: 7890,
+      mixed_port: network.mixed_port ?? 7890,
     };
     emit("xboard://connection-state", connection);
     return connection;
@@ -248,16 +268,24 @@ export async function previewInvoke(
       down_total: tick * 2600000,
     };
   }
+  if (command === "offline_latency_test")
+    return Object.fromEntries((args.names as string[]).map((name) => [name, names.includes(name) ? 28 + names.indexOf(name) * 12 : null]));
   if (command === "latency_test")
     return [28, 36, 61, 72, 49, 168, 192, 184][
       Math.max(0, names.indexOf(String(args.name)))
     ];
   if (command === "select_proxy") {
-    selected = String(args.name);
+    if (args.group === "Media") mediaSelection = String(args.name);
+    else if (args.group === "Auto" || args.group === "Backup") pinned[args.group] = String(args.name);
+    else selected = String(args.name);
     return;
   }
   if (command === "set_tunnel_mode") {
     mode = String(args.mode);
+    return;
+  }
+  if (command === "save_network_settings") {
+    network = structuredClone(args.settings as NetworkSettings);
     return;
   }
   if (command === "set_proxy_guard_enabled") return;

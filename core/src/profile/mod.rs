@@ -7,6 +7,7 @@ pub mod custom_rules;
 pub mod fetcher;
 pub mod inject;
 pub mod inject_singbox;
+pub mod network;
 pub mod outbound;
 pub mod privileged;
 

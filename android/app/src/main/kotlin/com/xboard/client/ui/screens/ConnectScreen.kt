@@ -32,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,8 +71,6 @@ fun ConnectScreen(
 
             StatusCaption(state = ui.state, errorMessage = ui.errorMessage)
 
-            Text("VPN 隧道 · 覆盖设备网络", color = MaterialTheme.colorScheme.onSurfaceVariant)
-
             CurrentNodeRow(
                 nodeName = ui.selectedNode,
                 route = ui.selectedRoute,
@@ -88,8 +89,6 @@ fun ConnectScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-            Text("连接状态与通知由 Android 系统 VPN 服务同步管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -102,7 +101,7 @@ fun ConnectScreen(
 }
 
 @Composable
-private fun ConnectionToggle(
+internal fun ConnectionToggle(
     state: ConnectionState,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -124,8 +123,8 @@ private fun ConnectionToggle(
         shape = CircleShape,
         color = tint,
         modifier = Modifier.size(168.dp),
+        enabled = !connecting,
         onClick = {
-            if (connecting) return@Surface
             if (connected) onDisconnect() else onConnect()
         },
     ) {
@@ -151,8 +150,11 @@ private fun ConnectionToggle(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(
-                        if (connected) R.string.connect_button_connected
-                        else R.string.connect_button_disconnected,
+                        when {
+                            connecting -> R.string.connect_action_wait
+                            connected -> R.string.connect_action_stop
+                            else -> R.string.connect_action_start
+                        },
                     ),
                     color = onTint,
                     style = MaterialTheme.typography.titleMedium,
@@ -164,7 +166,7 @@ private fun ConnectionToggle(
 }
 
 @Composable
-private fun StatusCaption(state: ConnectionState, errorMessage: String?) {
+internal fun StatusCaption(state: ConnectionState, errorMessage: String?) {
     val text = when (state) {
         is ConnectionState.Disconnected ->
             errorMessage?.let { stringResource(R.string.connect_status_error, it) }
@@ -175,15 +177,17 @@ private fun StatusCaption(state: ConnectionState, errorMessage: String?) {
             ConnectStage.ELEVATING -> stringResource(R.string.connect_status_elevating)
             ConnectStage.SPAWNING -> stringResource(R.string.connect_status_spawning)
             ConnectStage.APPLYING_ROUTE -> stringResource(R.string.connect_status_applying_route)
-            ConnectStage.FALLBACK_PROXY -> stringResource(R.string.connect_status_elevating)
+            ConnectStage.FALLBACK_PROXY -> stringResource(R.string.connect_status_fallback)
         }
         is ConnectionState.Connected -> stringResource(R.string.connect_status_connected)
         is ConnectionState.Failed -> stringResource(R.string.connect_status_error, state.message)
     }
     Text(
         text = text,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (state is ConnectionState.Failed || (state is ConnectionState.Disconnected && errorMessage != null))
+            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

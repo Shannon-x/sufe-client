@@ -9,6 +9,8 @@ pub mod ipc;
 pub mod launcher;
 pub mod manager;
 pub mod mihomo;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub mod node_probe;
 #[cfg(windows)]
 pub mod windows_pipe;
 pub mod xray;

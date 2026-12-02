@@ -7,7 +7,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -54,20 +53,33 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
-        run: cargo clippy -p xboard-core --all-features -- -D warnings
+        run: cargo clippy --locked -p xboard-core --all-features -- -D warnings
 
       - name: cargo test
-        run: cargo test -p xboard-core --all-features
+        run: cargo test --locked -p xboard-core --all-features
 
   # ---------- Tauri desktop ----------
   desktop:
-    name: Desktop (Tauri / Vue)
-    runs-on: ubuntu-22.04
-    needs: rust
+    name: Desktop (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundle: deb
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundle: dmg
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux desktop deps
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -89,7 +101,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
-          shared-key: ci-desktop
+          shared-key: ci-desktop-${{ matrix.target }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -102,14 +114,27 @@ jobs:
         working-directory: desktop
         run: npm ci --no-audit --fund=false
 
-      # `tauri-build` build script verifies all `externalBin` entries exist
-      # and that the `frontendDist` (../dist) directory exists before any
-      # rustc runs, so we need the linux mihomo binary on disk AND a built
-      # Vite output dir even for a clippy-only pass.
-      - name: Fetch mihomo Linux sidecar
+      - name: Fetch and verify reviewed kernel
+        shell: bash
         env:
-          MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.19.30' }}
-        run: bash ci/scripts/install-mihomo-sidecar.sh "${MIHOMO_VERSION}"
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: bash ci/scripts/install-mihomo-sidecar.sh
+
+      - name: Build and pin macOS sidecars
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: |
+          bash ci/scripts/install-helper-sidecar.sh debug
+          python3 ci/scripts/presign-macos-sidecars.py "$TARGET_TRIPLE"
+
+      - name: Build Windows service and verify Wintun
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: bash ci/scripts/install-svc-sidecar.sh debug
 
       # `npm run build` is `vue-tsc --noEmit && vite build` so it doubles as
       # the type-check pass for the Vue surface.
@@ -117,71 +142,33 @@ jobs:
         working-directory: desktop
         run: npm run build
 
+      # Runs on all three systems: Windows service install and macOS
+      # helper/ACL code only compile there, so a Linux-only lint misses them.
       - name: cargo clippy (xboard-desktop)
-        run: cargo clippy -p xboard-desktop --all-targets -- -D warnings
+        run: cargo clippy --locked -p xboard-desktop --all-targets -- -D warnings
 
-  # ---------- Desktop compile check on Windows and macOS ----------
-  # Same clippy gate as the Linux job, on the two platforms whose cfg'd code
-  # (Windows service install, macOS helper/ACL) Linux never compiles. The
-  # frontend is type-checked by the Linux job, so a placeholder dist is
-  # enough here; tauri-build only needs the directory and sidecars on disk.
-  desktop-native:
-    name: Desktop compile (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-          - target: aarch64-apple-darwin
-            os: macos-15
-    env:
-      TARGET_TRIPLE: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@v4
+      - name: Compile native desktop executable
+        run: cargo build --locked -p xboard-desktop
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+      - name: Run desktop unit tests
+        run: cargo test --locked -p xboard-desktop --lib
+
+      - name: Package unsigned review installer
+        working-directory: desktop
+        run: npm run tauri -- bundle --ci --debug --bundles ${{ matrix.bundle }} --config src-tauri/tauri.artifacts.conf.json
+
+      - name: Upload review installer
+        uses: actions/upload-artifact@v4
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ matrix.target }}
-          components: clippy
+          name: Sufe-review-${{ matrix.target }}-${{ github.run_number }}
+          path: |
+            target/debug/bundle/deb/*.deb
+            target/debug/bundle/nsis/*.exe
+            target/debug/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: '. -> target'
-          shared-key: ci-desktop-${{ matrix.target }}
-
-      - name: Fetch pinned mihomo sidecar
-        shell: bash
-        run: bash ci/scripts/install-mihomo-sidecar.sh "$(cat ci/mihomo-version.txt)"
-
-      - name: Build xboard-svc + fetch wintun.dll
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          CARGO_BUILD_TARGET: ${{ matrix.target }}
-          WINTUN_VERSION: ${{ vars.WINTUN_VERSION || '0.14.1' }}
-        run: bash ci/scripts/install-svc-sidecar.sh
-
-      - name: Build macOS helper and pin pre-signed sidecars
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          bash ci/scripts/install-helper-sidecar.sh
-          python3 ci/scripts/presign-macos-sidecars.py "$TARGET_TRIPLE"
-
-      - name: Placeholder frontend output
-        shell: bash
-        run: mkdir -p desktop/dist && printf '<!doctype html>\n' > desktop/dist/index.html
-
-      - name: cargo clippy (xboard-desktop)
-        shell: bash
-        run: cargo clippy --locked -p xboard-desktop --target "$TARGET_TRIPLE" --all-targets -- -D warnings
-
-  # ---------- Android (lint + detekt + assembleDebug smoke) ----------
+  # ---------- Android (Compose UI tests, lint and debug APK) ----------
   android:
     name: Android (Gradle)
     runs-on: ubuntu-22.04
@@ -242,18 +229,18 @@ jobs:
         run: |
           cd core
           cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
-            -o ../android/app/src/main/jniLibs build --release
+            --platform 24 -o ../android/app/src/main/jniLibs build --release --locked --lib -p xboard-core
 
       - name: Fetch mihomo Android binaries
         env:
           MIHOMO_VERSION: ${{ vars.MIHOMO_VERSION || 'v1.19.30' }}
         run: bash ci/scripts/install-mihomo-android.sh "${MIHOMO_VERSION}"
 
-      - name: gradle lint + detekt + assembleDebug
+      - name: Run Android UI tests, lint and assembleDebug
         working-directory: android
         run: |
           ./gradlew --no-daemon \
-            lint \
+            testDebugUnitTest lint \
             assembleDebug
 
   # iOS CI is intentionally absent — distribution requires an Apple

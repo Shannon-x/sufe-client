@@ -18,7 +18,7 @@ import { isDesktop } from "@/platform";
 const auth = useAuthStore(),
   features = useFeaturesStore(),
   message = useMessage(),
-  { t } = useI18n();
+  { t, locale } = useI18n();
 const code = ref(""),
   busy = ref(false),
   error = ref(""),
@@ -40,19 +40,19 @@ watch(() => [features.enabled('gift_card'), features.enabled('invite')], () => {
 }, { flush: 'sync' });
 onUnmounted(() => { generation++; });
 const stats = computed(() => invites.value?.stat || []);
-const rewardLabels: Record<string, string> = {
-  balance: "账户余额",
-  commission_balance: "推广余额",
-  transfer_enable: "流量额度",
-  traffic: "流量",
-  days: "有效天数",
-  expire_days: "延长有效期",
-  plan_id: "订阅套餐",
-  reset_traffic: "重置流量",
-  reset_package: "重置已用流量",
-  device_limit: "增加设备数量",
-  invite_reward_rate: "邀请奖励比例",
-};
+const rewardLabels = computed<Record<string, string>>(() => ({
+  balance: t('ui.account.balance'),
+  commission_balance: t('ui.account.referralBalance'),
+  transfer_enable: t('ui.account.dataAllowance'),
+  traffic: t('ui.account.data'),
+  days: t('ui.account.validity'),
+  expire_days: t('ui.account.extendValidity'),
+  plan_id: t('ui.account.subscriptionPlan'),
+  reset_traffic: t('ui.account.resetData'),
+  reset_package: t('ui.account.resetUsedData'),
+  device_limit: t('ui.account.additionalDevices'),
+  invite_reward_rate: t('ui.account.referralRate'),
+}));
 const isMystery = computed(
   () =>
     Number(
@@ -71,23 +71,23 @@ function displayReward(key: string, value: unknown) {
   if (typeof value === "number") {
     if (/balance|amount/.test(key)) return money(value);
     if (["transfer_enable", "traffic"].includes(key)) return bytes(value);
-    if (["days", "expire_days"].includes(key)) return `${value} 天`;
-    if (key === "device_limit") return `${value} 台`;
+    if (["days", "expire_days"].includes(key)) return t('ui.account.days', { value });
+    if (key === "device_limit") return t('ui.account.devices', { value });
     if (key === "invite_reward_rate") return `${Math.round(value * 100)}%`;
   }
   if (["reset_package", "reset_traffic"].includes(key))
-    return value ? "是" : "否";
+    return value ? t('ui.account.yes') : t('ui.account.no');
   if (key === "plan_id")
     return String(
       (preview.value?.code_info?.plan_info as { name?: string } | undefined)
-        ?.name || `套餐 ${value}`,
+        ?.name || t('ui.account.planNumber', { value }),
     );
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 function historyDate(value: string | number) {
   const numeric = Number(value);
   const date = new Date(Number.isFinite(numeric) ? numeric * 1000 : value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("zh-CN");
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(locale.value);
 }
 async function loadBenefits() {
   await features.ensure();
@@ -140,7 +140,7 @@ async function redeem() {
   error.value = "";
   try {
     const result = await extensions.redeemGiftCard(checkedCode.value);
-    message.success(result.message || "礼品卡兑换成功");
+    message.success(result.message || t('ui.account.redeemed'));
     code.value = "";
     preview.value = null;
     await Promise.allSettled([
@@ -160,7 +160,7 @@ async function createInvite() {
   try {
     await extensions.createInvite();
     invites.value = await extensions.fetchInvites();
-    message.success("邀请码已生成");
+    message.success(t('ui.account.inviteGenerated'));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -171,9 +171,9 @@ async function copy(text: string) {
   try {
     if (isDesktop) await writeText(text);
     else await navigator.clipboard.writeText(text);
-    message.success("已复制邀请码");
+    message.success(t('ui.account.inviteCopied'));
   } catch {
-    message.error("复制失败，请手动选择邀请码复制");
+    message.error(t('ui.account.copyFailed'));
   }
 }
 onMounted(() => {
@@ -184,11 +184,11 @@ onMounted(() => {
   <div>
     <div class="page-heading">
       <div>
-        <h1>我的账户</h1>
-        <p>你的订阅、权益与小小惊喜，都在这里。</p>
+        <h1>{{ $t('ui.account.myAccount') }}</h1>
+        <p>{{ $t('ui.account.accountDescription') }}</p>
       </div>
       <button class="button" @click="loadBenefits">
-        <AppIcon name="refresh" :size="15" />刷新账户
+        <AppIcon name="refresh" :size="15" />{{ $t('ui.account.refreshAccount') }}
       </button>
     </div>
     <section class="panel account-profile">
@@ -196,25 +196,24 @@ onMounted(() => {
         auth.session?.email[0]?.toUpperCase()
       }}</span>
       <div>
-        <span class="eyebrow">YOUR SUFE ACCOUNT</span>
         <h2>{{ auth.session?.email }}</h2>
         <span class="badge"
           ><AppIcon name="shield" :size="12" />{{
-            auth.subscribe?.plan_id ? "已订阅用户" : "欢迎加入 Sufe"
+            auth.subscribe?.plan_id ? $t('ui.account.subscriber') : $t('ui.account.welcome')
           }}</span
         >
       </div>
       <RouterLink v-if="features.enabled('purchase')" to="/plans" class="button soft"
-        >管理订阅<AppIcon name="arrow" :size="15"
+        >{{ $t('ui.account.manageSubscription') }}<AppIcon name="arrow" :size="15"
       /></RouterLink>
     </section>
     <div class="balance-grid">
       <section class="panel balance">
         <span class="balance-icon"><AppIcon name="wallet" :size="23" /></span>
         <div>
-          <p>账户余额</p>
+          <p>{{ $t('ui.account.balance') }}</p>
           <h2>{{ money(auth.userInfo?.balance || 0) }}</h2>
-          <small>购买套餐时自动抵扣</small>
+          <small>{{ $t('ui.account.balanceHelp') }}</small>
         </div>
       </section>
       <section class="panel balance">
@@ -222,29 +221,29 @@ onMounted(() => {
           ><AppIcon name="gift" :size="23"
         /></span>
         <div>
-          <p>推广佣金</p>
+          <p>{{ $t('ui.account.commission') }}</p>
           <h2>{{ money(auth.userInfo?.commission_balance || 0) }}</h2>
-          <small>邀请好友获得的奖励</small>
+          <small>{{ $t('ui.account.commissionHelp') }}</small>
         </div>
       </section>
     </div>
     <div class="benefit-grid">
       <section v-if="features.enabled('gift_card')" class="panel">
         <div class="section-title">
-          <h2>兑换一份好心情</h2>
-          <span class="badge">礼品卡</span>
+          <h2>{{ $t('ui.account.redeemGift') }}</h2>
+          <span class="badge">{{ $t('ui.account.giftCard') }}</span>
         </div>
         <p class="benefit-description">
-          输入礼品卡兑换码，先查看奖励，再确认兑换。
+          {{ $t('ui.account.giftInstructions') }}
         </p>
         <form @submit.prevent="check">
-          <label class="field-label" for="gift-code">礼品卡兑换码</label>
+          <label class="field-label" for="gift-code">{{ $t('ui.account.giftCode') }}</label>
           <div class="redeem-form">
             <input
               id="gift-code"
               v-model="code"
               class="field"
-              placeholder="输入你的专属兑换码"
+              :placeholder="$t('ui.account.enterGiftCode')"
               maxlength="128"
               autocomplete="off"
               :disabled="busy"
@@ -254,7 +253,7 @@ onMounted(() => {
               :disabled="busy || !code.trim()"
               type="submit"
             >
-              {{ busy ? "处理中…" : "查看奖励" }}
+              {{ busy ? $t('ui.account.processing') : $t('ui.account.viewRewards') }}
             </button>
           </div>
         </form>
@@ -264,14 +263,14 @@ onMounted(() => {
             {{
               preview.can_redeem
                 ? isMystery
-                  ? "盲盒奖励预览"
-                  : "这份礼物包含"
-                : "暂时无法兑换"
+                  ? $t('ui.account.mysteryPreview')
+                  : $t('ui.account.giftContents')
+                : $t('ui.account.cannotRedeem')
             }}
           </h3>
           <p v-if="preview.reason">{{ preview.reason }}</p>
           <p v-if="isMystery">
-            盲盒奖励随机发放；以下为预览，最终奖励以兑换结果为准。
+            {{ $t('ui.account.mysteryDescription') }}
           </p>
           <dl v-if="preview.reward_preview">
             <template v-for="(value, key) in visibleRewards" :key="key"
@@ -285,16 +284,16 @@ onMounted(() => {
             :disabled="busy || checkedCode !== code.trim()"
             @click="redeem"
           >
-            确认兑换
+            {{ $t('ui.account.confirmRedemption') }}
           </button>
         </div>
         <div class="benefit-note">
-          <AppIcon name="lock" :size="13" />兑换成功后，奖励会自动计入你的账户。
+          <AppIcon name="lock" :size="13" />{{ $t('ui.account.redemptionHelp') }}
         </div>
-        <h3 class="history-title">最近兑换</h3>
-        <div v-if="historyError" class="muted">暂时无法加载兑换记录</div>
+        <h3 class="history-title">{{ $t('ui.account.recentRedemptions') }}</h3>
+        <div v-if="historyError" class="muted">{{ $t('ui.account.redemptionLoadFailed') }}</div>
         <div v-else-if="!history?.data?.length" class="small-empty">
-          还没有兑换记录，期待你的第一份礼物。
+          {{ $t('ui.account.noRedemptions') }}
         </div>
         <div
           v-for="entry in history?.data?.slice(0, 5)"
@@ -308,24 +307,24 @@ onMounted(() => {
       </section>
       <section v-if="features.enabled('invite')" class="panel">
         <div class="section-title">
-          <h2>好连接，值得分享</h2>
-          <span class="badge">邀请好友</span>
+          <h2>{{ $t('ui.account.referrals') }}</h2>
+          <span class="badge">{{ $t('ui.account.inviteFriends') }}</span>
         </div>
         <p class="benefit-description">
-          将邀请码分享给朋友，奖励以你的账户规则为准。
+          {{ $t('ui.account.inviteHelp') }}
         </p>
         <div class="invite-stats">
           <div>
             <strong>{{ stats[0] ?? 0 }}</strong
-            ><span>已邀请好友</span>
+            ><span>{{ $t('ui.account.invitedFriends') }}</span>
           </div>
           <div>
             <strong>{{ money(stats[1] || 0) }}</strong
-            ><span>有效佣金</span>
+            ><span>{{ $t('ui.account.earnedCommission') }}</span>
           </div>
           <div>
             <strong>{{ stats[3] ?? 0 }}<small>%</small></strong
-            ><span>返佣比例</span>
+            ><span>{{ $t('ui.account.commissionRate') }}</span>
           </div>
         </div>
         <div v-if="inviteError" class="error-note">{{ inviteError }}</div>
@@ -335,11 +334,11 @@ onMounted(() => {
           class="invite-code"
         >
           <div>
-            <small>你的专属邀请码</small><strong>{{ invite.code }}</strong>
+            <small>{{ $t('ui.account.yourInviteCode') }}</small><strong>{{ invite.code }}</strong>
           </div>
           <button
             class="icon-button"
-            aria-label="复制邀请码"
+            :aria-label="$t('ui.account.copyInviteCode')"
             @click="copy(invite.code)"
           >
             <AppIcon name="copy" :size="16" />
@@ -351,7 +350,7 @@ onMounted(() => {
           @click="createInvite"
         >
           <AppIcon name="plus" :size="15" />{{
-            inviteBusy ? "生成中…" : "生成邀请码"
+            inviteBusy ? $t('ui.account.generating') : $t('ui.account.createInvite')
           }}
         </button>
       </section>
@@ -361,8 +360,8 @@ onMounted(() => {
       class="panel empty-state"
     >
       <AppIcon name="gift" :size="34" />
-      <h3>更多权益，敬请期待</h3>
-      <p>新的账户福利开放后，会自动出现在这里。</p>
+      <h3>{{ $t('ui.account.noBenefits') }}</h3>
+      <p>{{ $t('ui.account.benefitsHelp') }}</p>
     </section>
   </div>
 </template>
@@ -388,9 +387,6 @@ onMounted(() => {
   margin: 5px 0 10px;
   font-size: 20px;
   overflow-wrap: anywhere;
-}
-.account-profile .eyebrow {
-  font-size: 9px;
 }
 .account-profile > .button {
   margin-left: auto;

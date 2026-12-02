@@ -1,12 +1,7 @@
-<script setup lang="ts">
-import { computed } from "vue";
+<script lang="ts">
 import { feature } from "topojson-client";
 import world from "world-atlas/countries-110m.json";
 import type { Topology, GeometryCollection } from "topojson-specification";
-import { useNodesStore } from "@/stores/nodes";
-import { locateNode } from "@/utils/geo";
-const props = defineProps<{ selected?: string | null; connected?: boolean }>();
-const nodes = useNodesStore();
 type MapFeature = {
   geometry: { type: string; coordinates: number[][][] | number[][][][] };
 };
@@ -20,33 +15,51 @@ const project = (lon: number, lat: number) => [
   (lon + 180) * 2,
   (80 - lat) * 2.6,
 ];
-const outlines = countries.flatMap((f) => {
-  const polygons =
-    f.geometry.type === "Polygon"
-      ? [f.geometry.coordinates as number[][][]]
-      : (f.geometry.coordinates as number[][][][]);
-  return polygons.map((poly) =>
-    poly
-      .map(
-        (ring) =>
-          ring
-            .map(
-              (p, i) =>
-                `${i ? "L" : "M"}${project(p[0], p[1])
-                  .map((v) => v.toFixed(1))
-                  .join(",")}`,
-            )
-            .join(" ") + "Z",
-      )
-      .join(" "),
-  );
+// Unwrap rings crossing the date line before projecting. Drawing a segment
+// directly from +179° to −179° would cut across the entire map.
+function projectedOutlines(polygon: number[][][]): string[] {
+  let minX = Infinity, maxX = -Infinity;
+  const rings = polygon.map(ring => {
+    let lastLongitude = ring[0][0];
+    return ring.map(([longitude, latitude]) => {
+      const unwrapped = longitude + 360 * Math.round((lastLongitude - longitude) / 360);
+      lastLongitude = unwrapped;
+      const point = project(unwrapped, latitude);
+      minX = Math.min(minX, point[0]);
+      maxX = Math.max(maxX, point[0]);
+      return point;
+    });
+  });
+  const offsets = [0];
+  if (minX < 0) offsets.push(720);
+  if (maxX > 720) offsets.push(-720);
+  return offsets.map(offset => rings.map(ring =>
+    ring.map(([x, y], i) => `${i ? "L" : "M"}${(x + offset).toFixed(1)},${y.toFixed(1)}`).join(" ") + "Z"
+  ).join(" "));
+}
+
+const outlines = countries.flatMap(({ geometry }) => {
+  const polygons = geometry.type === "Polygon"
+    ? [geometry.coordinates as number[][][]]
+    : geometry.coordinates as number[][][][];
+  return polygons.flatMap(projectedOutlines);
 });
+</script>
+<script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { useNodesStore } from "@/stores/nodes";
+import { locateNode } from "@/utils/geo";
+
+const { t, locale } = useI18n();
+const props = defineProps<{ selected?: string | null; connected?: boolean }>();
+const nodes = useNodesStore();
 const dots = computed(() => {
   const unique = new Map<string, { label: string; x: number; y: number }>();
   for (const n of nodes.sidebarNodes) {
     if (n.geo) {
       const [x, y] = project(n.geo.lon, n.geo.lat);
-      unique.set(n.geo.label, { label: n.geo.country, x, y });
+      unique.set(n.geo.label, { label: locale.value === "en-US" ? n.geo.label : n.geo.country, x, y });
     }
   }
   return [...unique.values()];
@@ -61,7 +74,7 @@ const selectedPoint = computed(() => {
     <svg
       viewBox="0 0 720 360"
       role="img"
-      aria-label="根据订阅节点名称标示的大致地区分布"
+      :aria-label="t('workspace.mapLabel')"
     >
       <defs>
         <pattern
@@ -81,10 +94,10 @@ const selectedPoint = computed(() => {
           fill="url(#map-dots)"
         />
       </g>
-      <g v-for="dot in dots" :key="dot.label">
+      <g v-for="dot in dots" :key="dot.x + ':' + dot.y">
         <circle :cx="dot.x" :cy="dot.y" r="7" class="map-halo" />
         <circle :cx="dot.x" :cy="dot.y" r="2.8" class="map-dot" />
-        <title>{{ dot.label }} · 名称推测位置</title>
+        <title>{{ dot.label }} · {{ t('workspace.estimatedLocation') }}</title>
       </g>
       <g v-if="selectedPoint">
         <circle
@@ -113,10 +126,10 @@ const selectedPoint = computed(() => {
           :y="selectedPoint.point[1] + 4"
           text-anchor="middle"
         >
-          {{ selectedPoint.country }}
+          {{ locale === "en-US" ? selectedPoint.label : selectedPoint.country }}
         </text>
       </g></svg
-    ><span class="map-caption">节点分布示意 · 根据线路名称识别</span>
+    ><span class="map-caption">{{ t('workspace.mapHint') }}</span>
   </div>
 </template>
 <style scoped>
@@ -132,17 +145,17 @@ const selectedPoint = computed(() => {
 .network-map svg {
   width: 100%;
   height: auto;
-  overflow: visible;
+  overflow: hidden;
 }
 .map-land {
   color: #cdc5ec;
-  opacity: 0.65;
+  opacity: 0.9;
 }
 .map-halo {
   fill: #8c74df14;
 }
 .map-dot {
-  fill: #a396d7;
+  fill: #dcd4ff;
 }
 .selected-halo {
   fill: #9c80ec22;
@@ -165,8 +178,7 @@ text {
   bottom: 0;
   right: 0;
   font-size: 8px;
-  color: var(--muted);
-  opacity: 0.7;
+  color: #d0cadd;
 }
 .pulse {
   animation: mapPulse 2.5s ease-in-out infinite;

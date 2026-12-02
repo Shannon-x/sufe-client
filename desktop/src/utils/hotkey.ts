@@ -36,7 +36,6 @@ export function hasStrongModifier(accelerator: string): boolean {
 }
 
 const KEY_LABELS: Record<string, string> = {
-  space: "空格",
   enter: "Enter",
   escape: "Esc",
   backspace: "Backspace",
@@ -60,7 +59,7 @@ const KEY_LABELS: Record<string, string> = {
 
 /// Human-readable form of a stored accelerator (`control+alt+KeyS` becomes
 /// `Ctrl + Alt + S`). Modifier names follow the platform's keyboard.
-export function formatAccelerator(accelerator: string, mac = false): string {
+export function formatAccelerator(accelerator: string, mac = false, locale = "zh-CN"): string {
   return accelerator
     .split("+")
     .map((part) => {
@@ -72,7 +71,8 @@ export function formatAccelerator(accelerator: string, mac = false): string {
         return mac ? "Cmd" : "Win";
       if (/^key[a-z]$/.test(lower)) return lower.slice(3).toUpperCase();
       if (/^digit\d$/.test(lower)) return lower.slice(5);
-      if (/^numpad\d$/.test(lower)) return "小键盘 " + lower.slice(6);
+      if (lower === "space") return locale === "en-US" ? "Space" : "空格";
+      if (/^numpad\d$/.test(lower)) return (locale === "en-US" ? "Numpad " : "小键盘 ") + lower.slice(6);
       if (/^f\d{1,2}$/.test(lower)) return lower.toUpperCase();
       return KEY_LABELS[lower] ?? part.trim();
     })

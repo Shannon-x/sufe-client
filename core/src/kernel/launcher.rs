@@ -180,6 +180,8 @@ impl From<std::io::Error> for LauncherError {
 /// straight off the wire.
 #[derive(Debug, Clone)]
 pub struct KernelSpawnSpec {
+    /// Final transport selected by the connection manager for this launch.
+    pub mode: super::manager::TunnelMode,
     /// Absolute path to the mihomo binary (sidecar in production, dev
     /// target dir in `tauri dev`).
     pub exec_path: PathBuf,
@@ -244,6 +246,63 @@ pub trait KernelLauncher: Send + Sync + Debug {
     /// exit cheaply; those rely on the manager's heartbeat path instead.
     fn failure_stream(&self) -> Option<broadcast::Receiver<KernelFailure>> {
         None
+    }
+}
+
+/// Desktop TUN requires a service on macOS and Windows. System proxy runs
+/// the bundled sidecar under the current user and needs no such service.
+#[derive(Debug)]
+pub struct DesktopServiceLauncher {
+    service: Box<dyn KernelLauncher>,
+    direct: DirectLauncher,
+    local_active: std::sync::atomic::AtomicBool,
+}
+
+impl DesktopServiceLauncher {
+    pub fn new(service: impl KernelLauncher + 'static) -> Self {
+        Self {
+            service: Box::new(service),
+            direct: DirectLauncher::new(),
+            local_active: false.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl KernelLauncher for DesktopServiceLauncher {
+    async fn ensure_privileged(&self) -> Result<(), LauncherError> {
+        self.service.ensure_privileged().await
+    }
+
+    async fn spawn(&self, spec: KernelSpawnSpec) -> Result<LaunchHandle, LauncherError> {
+        let local = spec.mode == super::manager::TunnelMode::SystemProxy;
+        let handle = if local {
+            self.direct.spawn(spec).await?
+        } else {
+            self.service.spawn(spec).await?
+        };
+        self.local_active
+            .store(local, std::sync::atomic::Ordering::Release);
+        Ok(handle)
+    }
+
+    async fn stop(&self, handle: LaunchHandle) -> Result<(), LauncherError> {
+        match handle {
+            LaunchHandle::Local { .. } => self.direct.stop(handle).await,
+            LaunchHandle::Remote { .. } => self.service.stop(handle).await,
+        }
+    }
+
+    fn failure_stream(&self) -> Option<broadcast::Receiver<KernelFailure>> {
+        if self.local_active.load(std::sync::atomic::Ordering::Acquire) {
+            self.direct.failure_stream()
+        } else {
+            self.service.failure_stream()
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        "desktop-service-or-local"
     }
 }
 
@@ -399,6 +458,9 @@ impl KernelLauncher for DirectLauncher {
             .stdout(Stdio::from(log_file))
             .stderr(Stdio::from(log_clone))
             .kill_on_drop(true);
+
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
         #[cfg(unix)]
         if let Some(fd) = spec.tun_fd {
@@ -1133,6 +1195,92 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use tokio::process::Command as TokioCommand;
+
+    #[derive(Debug)]
+    struct MissingService;
+    #[async_trait]
+    impl KernelLauncher for MissingService {
+        async fn ensure_privileged(&self) -> Result<(), LauncherError> {
+            Err(LauncherError::Unsupported)
+        }
+        async fn spawn(&self, _: KernelSpawnSpec) -> Result<LaunchHandle, LauncherError> {
+            Err(LauncherError::Unsupported)
+        }
+        async fn stop(&self, _: LaunchHandle) -> Result<(), LauncherError> {
+            Err(LauncherError::Unsupported)
+        }
+        fn name(&self) -> &'static str {
+            "missing-service"
+        }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    #[tokio::test]
+    #[ignore = "requires SUFE_TEST_MIHOMO pointing to the bundled binary"]
+    async fn real_system_proxy_launch_does_not_require_tun_service() {
+        use crate::kernel::{KernelConfig, KernelDriver, MihomoDriver, TunnelMode};
+        use crate::profile::{
+            inject::patch_mihomo_with_settings,
+            network::{LogLevel, NetworkSettings},
+        };
+
+        let launcher = DesktopServiceLauncher::new(MissingService);
+        let home = tempfile::tempdir().unwrap();
+        let controller = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mixed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = controller.local_addr().unwrap().to_string();
+        let port = mixed.local_addr().unwrap().port();
+        let secret = uuid::Uuid::new_v4().simple().to_string();
+        let path = home.path().join("config.yaml");
+        let settings = NetworkSettings {
+            mixed_port: Some(port),
+            ipv6: false,
+            log_level: LogLevel::Warning,
+            ..Default::default()
+        };
+        let yaml = patch_mihomo_with_settings(
+            "rules: ['DOMAIN,localhost,DIRECT', 'MATCH,DIRECT']\ndns: {enable: false}",
+            &addr,
+            &secret,
+            port,
+            TunnelMode::SystemProxy.into(),
+            None,
+            &settings,
+        )
+        .unwrap();
+        std::fs::write(&path, yaml).unwrap();
+        let mut spec = KernelSpawnSpec {
+            mode: TunnelMode::Tun,
+            exec_path: std::env::var_os("SUFE_TEST_MIHOMO")
+                .expect("SUFE_TEST_MIHOMO")
+                .into(),
+            work_dir: home.path().to_path_buf(),
+            cfg_path: path,
+            log_path: home.path().join("kernel.log"),
+            controller_addr: addr.clone(),
+            controller_secret: secret.clone(),
+            tun_fd: None,
+        };
+        assert!(matches!(
+            launcher.spawn(spec.clone()).await,
+            Err(LauncherError::Unsupported)
+        ));
+        spec.mode = TunnelMode::SystemProxy;
+        drop((controller, mixed));
+        let handle = launcher.spawn(spec).await.unwrap();
+        assert!(matches!(handle, LaunchHandle::Local { .. }));
+        let driver = MihomoDriver::new();
+        driver
+            .start(&KernelConfig::Mihomo {
+                controller_addr: addr,
+                controller_secret: secret,
+            })
+            .await
+            .unwrap();
+        driver.wait_for_mixed_port(port).await.unwrap();
+        driver.stop().await.unwrap();
+        launcher.stop(handle).await.unwrap();
+    }
 
     /// Build a launcher with the given `expecting_stop` flag and return
     /// a fresh failure-channel receiver. Tests then drive `spawn_exit_watcher`

@@ -19,7 +19,7 @@ import { api } from "@/api";
 import type { Notice } from "@/types";
 import { formatError } from "@/utils/error";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const message = useMessage();
 
@@ -65,7 +65,7 @@ function plainContent(html: string): string {
 
 function fmtDate(unix: number | null | undefined): string {
   if (!unix) return "";
-  return new Date(unix * 1000).toLocaleString();
+  return new Date(unix * 1000).toLocaleString(locale.value);
 }
 
 const empty = computed(() => !loading.value && notices.value.length === 0);

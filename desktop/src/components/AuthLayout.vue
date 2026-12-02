@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import LocaleSelect from "./LocaleSelect.vue";
 import AppIcon from "./AppIcon.vue";
 import { useFeaturesStore } from "@/stores/features";
 import { isDesktop, isPreview } from "@/platform";
+import { useI18n } from 'vue-i18n';
+const { t } = useI18n();
 const features = useFeaturesStore();
 const development = import.meta.env.DEV;
 </script>
@@ -12,17 +15,15 @@ const development = import.meta.env.DEV;
         ><span class="brand-symbol"
           ><AppIcon name="lightning" :size="23" /></span
         ><span class="brand-word"
-          >{{ features.config?.brand_name || "Sufe" }}<small>速飞</small></span
+          >{{ features.config?.brand_name || "Sufe" }}</span
         ></RouterLink
-      ><span>让连接，自由一点。</span>
+      >
+      <LocaleSelect />
     </header>
     <div class="auth-body">
       <section class="auth-story">
-        <span class="eyebrow">A LITTLE CLOSER TO THE WORLD</span>
-        <h1>世界很大，<br />自由连接每一刻<span>。</span></h1>
-        <p>
-          工作、学习，或是探索新的可能。<br />简单的一次连接，让精彩不再遥远。
-        </p>
+        <h2>{{ t('workspace.signInTitle') }}</h2>
+        <p>{{ t('workspace.signInDescription') }}</p>
         <div class="orbit-art" aria-hidden="true">
           <div class="orbit o1" />
           <div class="orbit o2" />
@@ -56,33 +57,24 @@ const development = import.meta.env.DEV;
           </div>
           <span class="orbit-dot d1" /><span class="orbit-dot d2" /><span
             class="orbit-dot d3"
-          /><span class="orbit-tag tag1"
-            ><AppIcon name="globe" :size="15" />全球精选线路</span
-          ><span class="orbit-tag tag2"
-            ><AppIcon name="lightning" :size="15" />一键，自由相连</span
-          >
-        </div>
-        <div class="auth-values">
-          <span><AppIcon name="shield" :size="15" />安全连接</span><i /><span
-            ><AppIcon name="globe" :size="15" />全平台体验</span
-          ><i /><span><AppIcon name="headphones" :size="15" />贴心支持</span>
+          />
         </div>
       </section>
       <section class="auth-form-area">
         <slot />
         <p v-if="!isDesktop && !isPreview" class="browser-note">
-          当前为浏览器界面，请使用桌面客户端登录连接。
+          {{ t("workspace.browserNote") }}
         </p>
         <a
           v-if="development && !isDesktop && !isPreview"
           href="/?preview=1#/"
           class="preview-link"
-          >查看界面预览（示例数据）<AppIcon name="arrow" :size="14"
+          >{{ t("workspace.previewLink") }}<AppIcon name="arrow" :size="14"
         /></a>
       </section>
     </div>
     <footer>
-      © {{ new Date().getFullYear() }} Sufe <span>轻松连接，尽享可能。</span>
+      © {{ new Date().getFullYear() }} {{features.config?.brand_name || "Sufe"}}
     </footer>
   </div>
 </template>
@@ -106,11 +98,7 @@ const development = import.meta.env.DEV;
   gap: 11px;
   color: var(--text);
 }
-.auth-header > span {
-  font-size: 11px;
-  color: var(--muted);
-  letter-spacing: 1px;
-}
+
 .auth-body {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -120,40 +108,40 @@ const development = import.meta.env.DEV;
   width: 100%;
   margin: 0 auto;
   padding: 20px 55px 35px;
-  gap: 80px;
+  gap: clamp(32px, 5vw, 72px);
 }
 .auth-story {
   position: relative;
-  padding-top: 15px;
+  padding: clamp(24px, 3vw, 48px);
+  border-radius: 24px;
+  background: linear-gradient(142deg, #272943, #46406e);
+  color: #fff;
+  overflow: hidden;
 }
-.auth-story .eyebrow {
-  font-size: 9px;
-  color: #b1a5cb;
-  letter-spacing: 2px;
-}
-.auth-story h1 {
+
+.auth-story h2 {
   font-size: 43px;
   line-height: 1.45;
   letter-spacing: -1.6px;
   margin: 18px 0 18px;
   font-weight: 650;
 }
-.auth-story h1 > span {
-  color: #9d8ed5;
-}
+
 .auth-story > p {
   font-size: 12px;
   color: var(--muted);
-  line-height: 2.2;
+  line-height: 1.8;
+  color: #d7d6ec;
+  font-size: 14px;
 }
 .orbit-art {
   height: 285px;
   position: relative;
-  width: 390px;
+  width: min(390px, 100%);
   margin: 2px 0 4px -30px;
 }
 .orbit {
-  border: 1px solid #b9a6d528;
+  border: 1px solid #c9bafa50;
   border-radius: 50%;
   position: absolute;
   left: 50%;
@@ -195,28 +183,9 @@ const development = import.meta.env.DEV;
   justify-content: center;
   box-shadow: 0 5px 15px #b4a5d724;
 }
-.orbit-tag {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  position: absolute;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 11px 14px;
-  box-shadow: 0 8px 25px #51426907;
-  font-size: 10px;
-  color: #9689ae;
-  white-space: nowrap;
-}
-.tag1 {
-  top: 35px;
-  right: -2px;
-}
-.tag2 {
-  bottom: 36px;
-  left: 6px;
-}
+
+
+
 .orbit-dot {
   height: 6px;
   width: 6px;
@@ -242,26 +211,10 @@ const development = import.meta.env.DEV;
   width: 5px;
   height: 5px;
 }
-.auth-values {
-  display: flex;
-  gap: 17px;
-  align-items: center;
-  color: var(--muted);
-  font-size: 10px;
-}
-.auth-values > span {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
-.auth-values svg {
-  color: #a295bb;
-}
-.auth-values i {
-  height: 10px;
-  width: 1px;
-  background: var(--border);
-}
+
+
+
+
 .auth-form-area {
   padding: 34px 16px;
   border: 1px solid var(--border);
@@ -340,7 +293,7 @@ const development = import.meta.env.DEV;
     gap: 35px;
     padding: 20px 40px 30px;
   }
-  .auth-story h1 {
+  .auth-story h2 {
     font-size: 34px;
   }
   .orbit-art {
@@ -348,10 +301,7 @@ const development = import.meta.env.DEV;
     transform-origin: left center;
     width: 350px;
   }
-  .auth-values {
-    gap: 11px;
-    font-size: 9px;
-  }
+
   .auth-form-area {
     padding: 22px 5px;
   }
@@ -360,9 +310,7 @@ const development = import.meta.env.DEV;
   .auth-header {
     padding: 22px 24px;
   }
-  .auth-header > span {
-    display: none;
-  }
+
   .auth-story {
     display: none;
   }

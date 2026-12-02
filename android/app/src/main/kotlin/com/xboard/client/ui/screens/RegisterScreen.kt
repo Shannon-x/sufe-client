@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,7 +55,7 @@ fun RegisterScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     var invite by rememberSaveable { mutableStateOf("") }
     var agreeTos by rememberSaveable { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
-    var resendCooldown by remember { mutableStateOf(0) }
+    var resendCooldown by remember { mutableIntStateOf(0) }
 
     val submitting = authState is AuthState.Submitting
 

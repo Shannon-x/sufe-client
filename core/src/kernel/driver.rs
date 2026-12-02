@@ -59,6 +59,8 @@ pub struct ProxyGroup {
     #[serde(rename = "type")]
     pub kind: String,
     pub now: Option<String>,
+    /// User-pinned member of an automatic group.
+    pub fixed: Option<String>,
     pub all: Vec<String>,
 }
 
@@ -126,6 +128,12 @@ pub trait KernelDriver: Send + Sync {
     /// any background tasks (e.g. log streaming).
     /// MUST be idempotent: calling on an attached driver re-targets it.
     async fn start(&self, cfg: &KernelConfig) -> Result<()>;
+
+    /// Confirm that an attached kernel has applied its mixed proxy listener.
+    /// Drivers without a separate listener readiness phase finish at attach.
+    async fn wait_for_mixed_port(&self, _port: u16) -> Result<()> {
+        Ok(())
+    }
 
     /// Detach the driver. Stops background tasks and clears stored state.
     /// Does NOT kill the kernel — process lifecycle belongs to the

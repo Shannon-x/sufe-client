@@ -3,7 +3,7 @@ resolver = "2"
 members = ["core", "desktop/src-tauri", "helper", "svc"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.1.0"
 edition = "2021"
 authors = ["xboard-client contributors"]
 license = "MIT"

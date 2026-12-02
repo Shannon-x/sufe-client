@@ -5,7 +5,6 @@ import { resolve, sep, extname } from 'node:path';
 
 // Run after `npm run build`. This deliberately serves dist, without Vite or
 // preview fixtures, and uses the exact policy shipped in the native app.
-test.use({ channel: 'chrome' });
 const desktop = process.cwd();
 const dist = resolve(desktop, 'dist');
 let server: Server;

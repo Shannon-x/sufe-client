@@ -15,6 +15,7 @@ use tauri::{AppHandle, Wry};
 use tauri_plugin_store::{Store, StoreExt};
 
 use crate::error::CommandError;
+use xboard_core::profile::network::NetworkSettings;
 
 const PREFS_FILE: &str = "preferences.json";
 const SESSION_KEY: &str = "session";
@@ -66,6 +67,31 @@ impl Persistence {
             .store(PREFS_FILE)
             .map_err(|e| CommandError::new("persistence", format!("open prefs: {e}")))?;
         Ok(Self { store })
+    }
+
+    pub fn network_settings(&self) -> NetworkSettings {
+        self.store
+            .get("network")
+            .and_then(|v| serde_json::from_value::<NetworkSettings>(v).ok())
+            .filter(|s| s.validate().is_ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_network_settings(&self, settings: &NetworkSettings) -> Result<(), CommandError> {
+        let value = serde_json::to_value(settings)
+            .map_err(|e| CommandError::new("persistence", e.to_string()))?;
+        let previous = self.store.get("network");
+        self.store.set("network", value);
+        if let Err(err) = self.store.save() {
+            match previous {
+                Some(old) => self.store.set("network", old),
+                None => {
+                    self.store.delete("network");
+                }
+            }
+            return Err(CommandError::new("persistence", err.to_string()));
+        }
+        Ok(())
     }
 
     pub fn session(&self) -> Option<SessionSnapshot> {

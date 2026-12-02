@@ -52,7 +52,7 @@
 试用包由 GitHub 自动构建，放在 GitHub Actions 的「Artifacts」里。下载需要登录 GitHub 账号，文件保存 14 天，过期后需要重新构建。
 
 1. 浏览器登录 GitHub，打开 [Build Desktop Artifacts 运行记录](https://github.com/Shannon-x/sufe-client/actions/workflows/desktop-artifacts.yml)。
-2. 点最上面一条**绿色对勾**、分支是 `main` 的记录。要测还没合并的改动时，我会在消息里直接给你那次构建的链接。
+2. 点最上面一条**绿色对勾**、分支是你要测试的那条分支的记录（我会在消息里直接给你链接）。
 3. 页面拉到最下面的「Artifacts」，下载 `Sufe-x86_64-unknown-linux-gnu-数字`，是一个 100 多 MB 的 zip。
 
 也可以用命令行下载（需要先装好 `gh` 并执行过 `gh auth login`，`<运行编号>` 是运行记录网址里 `/runs/` 后面那串数字）：
@@ -69,9 +69,9 @@ unzip ~/下载/Sufe-x86_64-unknown-linux-gnu-*.zip    # 英文系统是 ~/Downlo
 sha256sum -c SHA256SUMS
 ```
 
-应该看到两行 `成功`（或 `OK`），分别是 `Sufe_版本号_amd64.deb` 和 `Sufe_版本号_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
+应该看到两行 `成功`（或 `OK`），分别是 `Sufe_0.2.0_amd64.deb` 和 `Sufe_0.2.0_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
 
-> 装好后在「设置」→「关于客户端」能看到版本号，请填进反馈模板。
+> 下载后请核对设置页中的桌面版本。本轮试用包为 0.2.0，历史构建的文件名和版本号可能不同。
 
 ---
 
@@ -83,7 +83,7 @@ sha256sum -c SHA256SUMS
 
 ```bash
 cd ~/sufe-test
-sudo apt install ./Sufe_*_amd64.deb
+sudo apt install ./Sufe_0.2.0_amd64.deb
 ```
 
 装完检查：
@@ -98,8 +98,8 @@ getcap /usr/bin/mihomo
 
 ```bash
 mkdir -p ~/Applications
-cp ~/sufe-test/Sufe_*_amd64.AppImage ~/Applications/Sufe.AppImage
-chmod +x ~/Applications/Sufe.AppImage
+cp ~/sufe-test/Sufe_0.2.0_amd64.AppImage ~/Applications/
+chmod +x ~/Applications/Sufe_0.2.0_amd64.AppImage
 ```
 
 - 放在**不含空格和中文**的路径下（比如上面的 `~/Applications`），并且测试开机自启后**不要再移动这个文件**，否则开机自启会找不到它。
@@ -115,7 +115,7 @@ chmod +x ~/Applications/Sufe.AppImage
 xboard-desktop 2>&1 | tee ~/sufe-test/sufe.log
 
 # AppImage
-~/Applications/Sufe.AppImage 2>&1 | tee ~/sufe-test/sufe.log
+~/Applications/Sufe_0.2.0_amd64.AppImage 2>&1 | tee ~/sufe-test/sufe.log
 ```
 
 窗口打开后**一片空白或花屏**的话，先退出，改用下面的方式启动再试，并在反馈里注明用了这个办法：
@@ -229,12 +229,12 @@ curl -s -x http://127.0.0.1:7890 https://ipinfo.io/ip; echo
 grep -H -- --autostart ~/.config/autostart/*.desktop
 ```
 
-   应该找到一个文件（一般叫 `Sufe.desktop`），里面 `Exec=` 一行是客户端的路径加 `--autostart`。deb 包的路径是 `/usr/bin/xboard-desktop`，AppImage 是 `~/Applications/Sufe.AppImage`（以后换新版本时用同一个文件名覆盖，开机自启就不用重新设置）。
+   应该找到一个文件（一般叫 `Sufe.desktop`），里面 `Exec=` 一行是客户端的路径加 `--autostart`。deb 包的路径是 `/usr/bin/xboard-desktop`，AppImage 是你放 AppImage 文件的路径。
 3. 打开「静默启动」。
 
 **步骤 B：不重启的快速检查**
 1. 用托盘「退出 Sufe」完全退出。
-2. 在终端执行 `xboard-desktop --autostart 2>&1 | tee -a ~/sufe-test/sufe.log`（AppImage 把 `xboard-desktop` 换成 `~/Applications/Sufe.AppImage`）。这和开机时系统启动它的方式一样。
+2. 在终端执行 `xboard-desktop --autostart 2>&1 | tee -a ~/sufe-test/sufe.log`（AppImage 把 `xboard-desktop` 换成 AppImage 的路径）。这和开机时系统启动它的方式一样。
 3. 确认后，从托盘菜单「显示主窗口」把窗口叫出来。
 
    **应该看到**：第 2 步后只出现托盘图标，**不弹窗口**；第 3 步窗口正常出现。
@@ -360,9 +360,9 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 4. 关掉「启动时自动检查更新」，退出再打开，确认开关状态被记住。
 
 **应该看到**：
-- 第 2 步：**什么都不弹**。因为更新服务器上还没有比它更新的版本，没有更新时启动检查是静默的。
+- 第 2 步：**什么都不弹**。在服务器尚未发布更高版本时，启动检查是静默的。
 - 第 3 步：提示「当前已经是最新版本」。如果提示的是网络错误，记下原文，可能是当前网络访问不到 GitHub。
-- 「发现新版本 → 安装并重启」这条路径，要等下一个正式版本发布之后才能测，这次不测。
+- 「发现新版本 → 安装并重启」这条路径，需要更新服务器提供比已安装版本更高的已签名版本。
 
 ---
 
@@ -375,7 +375,7 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 sudo apt remove sufe
 
 # AppImage：删掉文件和首次连接时安装的内核
-rm ~/Applications/Sufe.AppImage
+rm ~/Applications/Sufe_0.2.0_amd64.AppImage
 sudo rm -rf /usr/local/lib/sufe
 
 # 清除登录信息以外的本地数据和设置（下次打开等于全新安装）
@@ -395,7 +395,6 @@ rm -f ~/.config/autostart/Sufe.desktop
 ## Sufe Linux 测试结果
 
 **测试包**：Sufe-x86_64-unknown-linux-gnu-（填数字）
-**版本号**（设置 → 关于客户端）：
 **安装方式**：deb / AppImage
 **测试时间**：
 

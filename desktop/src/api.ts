@@ -12,6 +12,8 @@ import type {
   KernelVersion,
   LaunchSettings,
   LoginSummary,
+  NetworkSettings,
+  ServiceProbe,
   NodeGeo,
   NodePreview,
   Notice,
@@ -32,6 +34,11 @@ import type {
 } from "./types";
 
 export const api = {
+  networkSettings: () => invoke<NetworkSettings>("network_settings"),
+  saveNetworkSettings: (settings: NetworkSettings) =>
+    invoke<void>("save_network_settings", { settings }),
+  exitLocation: () => invoke<NodeGeo>("exit_location"),
+  checkServices: () => invoke<ServiceProbe[]>("check_services"),
   appVersion: () => invoke<string>("app_version"),
   coreVersion: () => invoke<string>("core_version"),
 
@@ -95,6 +102,8 @@ export const api = {
   proxies: () => invoke<ProxyGroup[]>("proxies"),
   selectProxy: (group: string, name: string) =>
     invoke<void>("select_proxy", { group, name }),
+  previewSubscribeGroups: () => invoke<ProxyGroup[]>("preview_subscribe_groups"),
+  offlineLatencyTest: (names: string[]) => invoke<Record<string, number | null>>("offline_latency_test", { names }),
   latencyTest: (name: string) => invoke<number>("latency_test", { name }),
   nodeGeoTest: (group: string, name: string) =>
     invoke<NodeGeo>("node_geo_test", { group, name }),

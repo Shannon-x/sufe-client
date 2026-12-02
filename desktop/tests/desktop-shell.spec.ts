@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-test.use({ channel: 'chrome', viewport: { width: 1440, height: 1000 } });
+test.use({ viewport: { width: 1440, height: 1000 } });
 const base = process.env.SUFE_TEST_URL || 'http://127.0.0.1:1420';
 
 // Same idea as lifecycle.spec.ts: the native bridge is replaced by a recorder
@@ -230,6 +230,14 @@ test('the startup update check stays quiet when up to date, runs once per sessio
   // Coming back to the window later in the same session does not ask again.
   await page.reload();
   await expect(page.locator('.app-layout')).toBeVisible();
+  await page.clock.fastForward('00:10');
+  expect(await calls(page, 'updater_check')).toHaveLength(0);
+
+  // A last-minute opt-out must cancel the already scheduled startup check.
+  await page.evaluate(() => sessionStorage.removeItem('sufe.updateChecked'));
+  await page.goto(base + '/?preview=1#/settings');
+  await page.reload();
+  await page.getByRole('switch', { name: '启动时自动检查更新' }).click();
   await page.clock.fastForward('00:10');
   expect(await calls(page, 'updater_check')).toHaveLength(0);
 

@@ -31,21 +31,21 @@ const kind = ref("DOMAIN-SUFFIX"),
   value = ref(""),
   target = ref("PROXY"),
   formError = ref("");
-const kinds = [
-  { value: "DOMAIN-SUFFIX", label: "域名及子域名", placeholder: "example.com" },
-  { value: "DOMAIN", label: "完整域名", placeholder: "www.example.com" },
-  { value: "DOMAIN-KEYWORD", label: "域名关键词", placeholder: "example" },
-  { value: "IP-CIDR", label: "IPv4 网段", placeholder: "192.168.0.0/16" },
-  { value: "IP-CIDR6", label: "IPv6 网段", placeholder: "2001:db8::/32" },
-];
-const labels: Record<string, string> = {
-  PROXY: "代理连接",
-  DIRECT: "直接连接",
-  REJECT: "拦截请求",
-};
+const kinds = computed(() => [
+  { value: "DOMAIN-SUFFIX", label: t('ui.routing.domainSuffix'), placeholder: "example.com" },
+  { value: "DOMAIN", label: t('ui.routing.domain'), placeholder: "www.example.com" },
+  { value: "DOMAIN-KEYWORD", label: t('ui.routing.domainKeyword'), placeholder: "example" },
+  { value: "IP-CIDR", label: t('ui.routing.ipv4'), placeholder: "192.168.0.0/16" },
+  { value: "IP-CIDR6", label: t('ui.routing.ipv6'), placeholder: "2001:db8::/32" },
+]);
+const labels = computed<Record<string, string>>(() => ({
+  PROXY: t('ui.routing.proxy'),
+  DIRECT: t('ui.routing.direct'),
+  REJECT: t('ui.routing.reject'),
+}));
 const visibleCustom = computed(() =>
   custom.value.filter((r) =>
-    `${r.value} ${r.kind} ${labels[r.target]}`
+    `${r.value} ${r.kind} ${labels.value[r.target]}`
       .toLowerCase()
       .includes(query.value.toLowerCase()),
   ),
@@ -81,8 +81,8 @@ async function save(next: CustomRule[]) {
     needsReconnect.value = conn.isConnected;
     message.success(
       conn.isConnected
-        ? "规则已保存，重新连接后生效"
-        : "规则已保存，下次连接时生效",
+        ? t('ui.routing.savedReconnect')
+        : t('ui.routing.savedNext'),
     );
     return true;
   } catch (e) {
@@ -97,7 +97,7 @@ async function add() {
   formError.value = "";
   const text = value.value.trim();
   if (!text || text.length > 253 || /[\s,]/.test(text)) {
-    formError.value = "请输入有效内容，不要包含网址协议、空格或逗号。";
+    formError.value = t('ui.routing.invalidRule');
     return;
   }
   if (
@@ -105,7 +105,7 @@ async function add() {
     !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text)
   ) {
     formError.value =
-      "域名请使用英文字母、数字或连字符；国际域名请使用 Punycode。";
+      t('ui.routing.invalidDomain');
     return;
   }
   const ok = await save([
@@ -138,7 +138,7 @@ async function apply() {
     await conn.connect();
     needsReconnect.value = false;
     system.value = await api.rules();
-    message.success("已重新连接，自定义规则已生效");
+    message.success(t('ui.routing.rulesApplied'));
   } catch (e) {
     error.value = formatError(e, t);
   } finally {
@@ -151,59 +151,59 @@ onMounted(load);
   <div>
     <div class="page-heading">
       <div>
-        <h1>连接方式，由你定义</h1>
-        <p>为常用网站和应用，选择恰到好处的网络路径。</p>
+        <h1>{{ $t('ui.routing.routingRules') }}</h1>
+        <p>{{ $t('ui.routing.routingDescription') }}</p>
       </div>
       <button
         class="button primary"
         :disabled="busy || !loaded || custom.length >= 200"
         @click="show = true"
       >
-        <AppIcon name="plus" :size="16" />添加规则
+        <AppIcon name="plus" :size="16" />{{ $t('ui.routing.addRule') }}
       </button>
     </div>
     <section class="rules-intro">
       <span class="intro-icon"><AppIcon name="rules" :size="26" /></span>
       <div>
-        <strong>智能分流，让连接各得其所</strong>
+        <strong>{{ $t('ui.routing.ruleOrder') }}</strong>
         <p>
-          自定义规则优先于订阅规则，按列表顺序依次匹配。其余请求继续遵循机场分流策略。
+          {{ $t('ui.routing.ruleOrderHelp') }}
         </p>
       </div>
       <span class="badge"
-        >{{ custom.filter((r) => r.enabled).length }} 条已启用</span
+        >{{ custom.filter((r) => r.enabled).length }} {{ $t('ui.routing.enabledCount') }}</span
       >
     </section>
     <div v-if="error" class="error-note" role="alert">
-      {{ error }} <button class="text-button" @click="load">重试</button>
+      {{ error }} <button class="text-button" @click="load">{{ $t('ui.orders.retry') }}</button>
     </div>
     <div v-if="needsReconnect" class="apply-note">
       <span
         ><AppIcon
           name="info"
           :size="15"
-        />新规则将在下次连接生效，当前连接保持原有规则。</span
+        />{{ $t('ui.routing.pendingRules') }}</span
       ><button class="button soft" :disabled="busy" @click="apply">
-        重新连接并应用
+        {{ $t('ui.routing.reconnectApply') }}
       </button>
     </div>
     <section class="panel rules-panel">
       <div class="rules-toolbar">
         <div class="rules-tabs">
           <button :class="{ active: tab === 'custom' }" @click="tab = 'custom'">
-            自定义规则 <span>{{ custom.length }}</span></button
+            {{ $t('ui.routing.customRules') }} <span>{{ custom.length }}</span></button
           ><button
             :class="{ active: tab === 'system' }"
             @click="tab = 'system'"
           >
-            当前生效规则
+            {{ $t('ui.routing.activeRules') }}
           </button>
         </div>
         <label class="rules-search"
           ><AppIcon name="search" :size="15" /><input
             v-model="query"
-            aria-label="搜索分流规则"
-            placeholder="搜索规则、域名或出口"
+            :aria-label="$t('ui.routing.searchRules')"
+            :placeholder="$t('ui.routing.rulePlaceholder')"
         /></label>
       </div>
       <template v-if="tab === 'custom'"
@@ -211,16 +211,16 @@ onMounted(load);
           <span class="empty-rule-icon"
             ><AppIcon name="rules" :size="34"
           /></span>
-          <h3>{{ query ? "没有找到相关规则" : "让常用网站，走你想走的路" }}</h3>
+          <h3>{{ query ? $t('ui.routing.noMatches') : $t('ui.routing.emptyRules') }}</h3>
           <p>
-            添加一条域名或 IP 规则，选择代理、直连或拦截。无需编辑复杂配置。
+            {{ $t('ui.routing.emptyRulesHelp') }}
           </p>
           <button
             class="button soft"
             :disabled="busy || !loaded"
             @click="show = true"
           >
-            <AppIcon name="plus" :size="15" />添加第一条规则
+            <AppIcon name="plus" :size="15" />{{ $t('ui.routing.addFirst') }}
           </button>
         </div>
         <div v-else class="rule-list">
@@ -255,12 +255,12 @@ onMounted(load);
             ><NSwitch
               :value="rule.enabled"
               :disabled="busy"
-              :aria-label="'启用规则 ' + rule.value"
+              :aria-label="$t('ui.routing.enablePrefix') + rule.value"
               @update:value="(v) => toggle(rule, v)"
             /><button
               class="icon-button delete-rule"
               :disabled="busy"
-              :aria-label="'删除规则 ' + rule.value"
+              :aria-label="$t('ui.routing.removePrefix') + rule.value"
               @click="remove(rule.id)"
             >
               <AppIcon name="trash" :size="15" />
@@ -270,8 +270,8 @@ onMounted(load);
       <template v-else
         ><div v-if="!conn.isConnected" class="empty-state">
           <AppIcon name="activity" :size="34" />
-          <h3>连接后查看实时分流规则</h3>
-          <p>这里展示内核当前实际执行的规则，便于了解请求的网络路径。</p>
+          <h3>{{ $t('ui.routing.connectForRules') }}</h3>
+          <p>{{ $t('ui.routing.activeHelp') }}</p>
         </div>
         <div v-else class="system-list">
           <div
@@ -281,11 +281,11 @@ onMounted(load);
           >
             <span>{{ index + 1 }}</span
             ><code>{{ rule.type }}</code
-            ><strong>{{ rule.payload || "所有未匹配请求" }}</strong
+            ><strong>{{ rule.payload || $t('ui.routing.unmatched') }}</strong
             ><span class="badge">{{ rule.proxy }}</span>
           </div>
           <p v-if="system.length > 300" class="muted">
-            仅显示前 300 条匹配结果，请搜索定位具体规则。
+            {{ $t('ui.routing.ruleLimit') }}
           </p>
         </div></template
       >
@@ -294,24 +294,24 @@ onMounted(load);
       <AppIcon
         name="shield"
         :size="13"
-      />规则只在本机保存，不会更改机场订阅。最多支持 200 条自定义规则。
+      />{{ $t('ui.routing.localRules') }}
     </p>
     <NModal
       v-model:show="show"
       preset="card"
-      title="添加分流规则"
+      :title="$t('ui.routing.addRoutingRule')"
       style="width: 460px"
       :mask-closable="!busy"
       ><form @submit.prevent="add" class="rule-form">
         <label
-          ><span class="field-label">匹配方式</span
+          ><span class="field-label">{{ $t('ui.routing.matchType') }}</span
           ><select v-model="kind" class="field">
             <option v-for="k in kinds" :key="k.value" :value="k.value">
               {{ k.label }}
             </option>
           </select></label
         ><label
-          ><span class="field-label">匹配内容</span
+          ><span class="field-label">{{ $t('ui.routing.matchValue') }}</span
           ><input
             v-model="value"
             class="field"
@@ -319,11 +319,11 @@ onMounted(load);
             maxlength="253"
             autofocus /></label
         ><label
-          ><span class="field-label">连接方式</span
+          ><span class="field-label">{{ $t('ui.routing.routeAction') }}</span
           ><select v-model="target" class="field">
-            <option value="PROXY">代理连接 · 使用当前所选代理组</option>
-            <option value="DIRECT">直接连接 · 不经过代理</option>
-            <option value="REJECT">拦截请求 · 阻止网络访问</option>
+            <option value="PROXY">{{ $t('ui.routing.proxyOption') }}</option>
+            <option value="DIRECT">{{ $t('ui.routing.directOption') }}</option>
+            <option value="REJECT">{{ $t('ui.routing.rejectOption') }}</option>
           </select></label
         >
         <div v-if="formError" class="error-note">{{ formError }}</div>
@@ -332,7 +332,7 @@ onMounted(load);
           :disabled="busy || !value.trim()"
           type="submit"
         >
-          {{ busy ? "正在保存…" : "保存规则" }}
+          {{ busy ? $t('ui.routing.saving') : $t('ui.routing.saveRule') }}
         </button>
       </form></NModal
     >

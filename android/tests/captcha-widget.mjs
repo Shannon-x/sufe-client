@@ -14,7 +14,7 @@ const fragments = [
   ['recaptcha-v3', body.match(/"recaptcha-v3" -> """([\s\S]*?)"""\.trimIndent/)[1], 'https://www.recaptcha.net/recaptcha/api.js'],
   ['recaptcha', body.match(/else -> """([\s\S]*?)"""\.trimIndent/)[1], 'https://www.recaptcha.net/recaptcha/api.js'],
 ];
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
 try {
   for (const [kind, fragment, url] of fragments) {
     const page = await browser.newPage();

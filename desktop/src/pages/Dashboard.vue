@@ -5,6 +5,7 @@ import { useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import AppIcon from "@/components/AppIcon.vue";
 import NetworkMap from "@/components/NetworkMap.vue";
+import NetworkDiagnostics from "@/components/NetworkDiagnostics.vue";
 import TrafficChart from "@/components/TrafficChart.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useConnectionStore } from "@/stores/connection";
@@ -24,7 +25,7 @@ const auth = useAuthStore(),
   features = useFeaturesStore();
 const router = useRouter(),
   message = useMessage(),
-  { t } = useI18n();
+  { t, locale } = useI18n();
 const loading = ref(false),
   actionBusy = ref(false),
   outboundBusy = ref(false),
@@ -33,14 +34,6 @@ const loading = ref(false),
   now = ref(Date.now()),
   noticesError = ref(false);
 let timer: number | undefined;
-const nickname = computed(() => auth.session?.email.split("@")[0] || "朋友");
-const greeting = computed(() =>
-  new Date(now.value).getHours() < 12
-    ? "上午好"
-    : new Date(now.value).getHours() < 18
-      ? "下午好"
-      : "晚上好",
-);
 const used = computed(
   () => (auth.subscribe?.u || 0) + (auth.subscribe?.d || 0),
 );
@@ -67,7 +60,7 @@ const selected = computed(
     conn.effectiveProxy ||
     prefs.selected ||
     nodes.sidebarNodes[0]?.name ||
-    "自动选择可用线路",
+    t('workspace.autoNode'),
 );
 const days = computed(() =>
   auth.subscribe?.expired_at
@@ -84,33 +77,37 @@ const uptime = computed(() =>
 );
 const stateLabel = computed(() =>
   conn.isConnected
-    ? "连接已建立"
+    ? t('workspace.connected')
     : conn.isBusy
-      ? "正在为你连接"
+      ? t('workspace.connectingTitle')
       : conn.state.kind === "error"
-        ? "连接遇到问题"
-        : "准备好，出发吧",
+        ? t('workspace.connectionError')
+        : t("workspace.offlineTitle"),
 );
-const stateDescription = computed(() =>
-  conn.isConnected
-    ? "享受更自由、更顺畅的网络体验。"
-    : conn.isBusy
-      ? "正在准备线路，请稍候…"
-      : expired.value
-        ? "订阅已到期，续费后即可重新连接。"
-        : exhausted.value
-          ? "本期流量已用尽，前往订阅页查看可用方案。"
-          : !auth.subscribe?.plan_id
-            ? "选择一份订阅，开启你的全新旅程。"
-            : "一键连接，让世界近在眼前。",
-);
-const outboundOptions: { value: OutboundMode; label: string; hint: string }[] = [
-  { value: "rule", label: "规则", hint: "按订阅规则自动分流，该直连的直连，该代理的走代理" },
-  { value: "global", label: "全局", hint: "所有流量都走当前选中的线路" },
-  { value: "direct", label: "直连", hint: "保持连接但所有流量都不走代理，便于临时对比排查" },
-];
+const stateDescription = computed(() => {
+  if (conn.isConnected) return t("workspace.connectedTime", { uptime: uptime.value });
+  if (conn.state.kind === "connecting") return t(`connect.status.connecting.${conn.state.stage}`);
+  if (conn.state.kind === "error") return conn.state.message;
+  if (auth.userInfo?.banned) return t("workspace.accountBlocked");
+  if (expired.value) return t("workspace.expiredDetail");
+  if (exhausted.value) return t("workspace.exhaustedDetail");
+  if (!auth.subscribe?.plan_id) return t("workspace.subscribeDetail");
+  return t("workspace.offlineDetail");
+});
+const actionLabel = computed(() => {
+  if (conn.isConnected) return t("workspace.disconnect");
+  if (conn.isBusy) return t("workspace.connecting");
+  if (canConnect.value) return t("workspace.connect");
+  if (features.enabled('purchase') && !auth.userInfo?.banned) return t("workspace.choosePlan");
+  return t("workspace.viewAccount");
+});
+const outboundOptions = computed<{ value: OutboundMode; label: string; hint: string }[]>(() => [
+  { value: "rule", label: t('workspace.ruleMode'), hint: t('workspace.ruleHint') },
+  { value: "global", label: t('workspace.globalMode'), hint: t('workspace.globalHint') },
+  { value: "direct", label: t('workspace.directMode'), hint: t('workspace.directHint') },
+]);
 const outboundHint = computed(
-  () => outboundOptions.find((o) => o.value === conn.outboundMode)?.hint ?? "",
+  () => outboundOptions.value.find((o) => o.value === conn.outboundMode)?.hint ?? "",
 );
 const recommendations = computed(() =>
   [...nodes.sidebarNodes]
@@ -122,6 +119,7 @@ const recommendations = computed(() =>
     .slice(0, 3),
 );
 async function refresh() {
+  if (loading.value) return;
   loading.value = true;
   error.value = "";
   const r = await Promise.allSettled([
@@ -131,7 +129,7 @@ async function refresh() {
     plans.ensure(),
   ]);
   if (r[1].status === "rejected")
-    error.value = "暂时无法同步订阅，请检查网络后重试。";
+    error.value = t('workspace.syncError');
   if (features.enabled("notice"))
     try {
       notices.value = (await api.fetchNotices()).slice(0, 2);
@@ -142,9 +140,9 @@ async function refresh() {
   loading.value = false;
 }
 async function toggleConnection() {
-  if (actionBusy.value) return;
+  if (actionBusy.value || conn.isBusy || outboundBusy.value) return;
   if (!conn.isConnected && !canConnect.value) {
-    await router.push(features.enabled('purchase') ? '/plans' : '/support');
+    await router.push(features.enabled("purchase") && !auth.userInfo?.banned ? "/plans" : "/account");
     return;
   }
   actionBusy.value = true;
@@ -156,9 +154,7 @@ async function toggleConnection() {
     } else {
       await conn.connect();
       localStorage.removeItem("xboard.manualDisconnect");
-      const group = conn.primaryGroup;
-      if (prefs.selected && group?.all.includes(prefs.selected))
-        await conn.selectProxy(group.name, prefs.selected);
+
     }
   } catch (e) {
     error.value = formatError(e, t);
@@ -167,17 +163,17 @@ async function toggleConnection() {
   }
 }
 async function changeOutbound(next: OutboundMode) {
-  if (outboundBusy.value || conn.isBusy || next === conn.outboundMode) return;
+  if (actionBusy.value || outboundBusy.value || conn.isBusy || next === conn.outboundMode) return;
   outboundBusy.value = true;
   try {
     const applied = await conn.setOutboundMode(next);
-    const label = outboundOptions.find((o) => o.value === next)?.label ?? "";
+    const label = outboundOptions.value.find((o) => o.value === next)?.label ?? "";
     message.success(
       applied === "needs_reconnect"
-        ? `已切换为${label}模式，并重新建立了连接`
+        ? t("workspace.modeReconnected", { label })
         : applied === "live"
-          ? `已切换为${label}模式`
-          : `已选择${label}模式，将在连接时生效`,
+          ? t("workspace.modeLive", { label })
+          : t("workspace.modeSaved", { label }),
     );
   } catch (e) {
     message.error(formatError(e, t));
@@ -185,14 +181,32 @@ async function changeOutbound(next: OutboundMode) {
     outboundBusy.value = false;
   }
 }
+function navigateModes(event: KeyboardEvent) {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const buttons = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
+  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  if (index < 0 || outboundBusy.value || conn.isBusy) return;
+  let next = event.key === "Home" ? 0 : buttons.length - 1;
+  if (event.key.startsWith("Arrow")) {
+    const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    next = (index + (backward ? -1 : 1) + buttons.length) % buttons.length;
+  }
+  buttons[next].focus();
+  void changeOutbound(outboundOptions.value[next].value);
+}
+const selectingNode = ref(false);
 async function selectNode(name: string) {
+  if (selectingNode.value || actionBusy.value || conn.isBusy) return;
+  selectingNode.value = true;
   try {
-    if (conn.isConnected && conn.primaryGroup)
-      await conn.selectProxy(conn.primaryGroup.name, name);
-    prefs.select(name);
-    message.success(conn.isConnected ? "已切换线路" : "将在连接时使用此线路");
+    if (conn.isConnected) await conn.selectNode(name);
+    prefs.select(name, !conn.isConnected);
+    message.success(conn.isConnected ? t('workspace.switchedNode') : t('workspace.savedNode'));
   } catch (e) {
     message.error(formatError(e, t));
+  } finally {
+    selectingNode.value = false;
   }
 }
 onMounted(async () => {
@@ -218,79 +232,39 @@ onUnmounted(() => clearInterval(timer));
   <div class="dashboard">
     <div class="page-heading">
       <div>
-        <h1>
-          {{ greeting }}，{{ nickname }}
-          <AppIcon class="greeting-star" name="sun" :size="26" />
-        </h1>
-        <p>世界很大，你的连接可以很简单。</p>
+        <h1>{{ t('workspace.overview') }}</h1>
       </div>
       <button class="button" :disabled="loading" @click="refresh">
-        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />刷新状态
+        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />{{ t('workspace.refresh') }}
       </button>
     </div>
     <div v-if="error" class="error-note dashboard-error" role="alert">
-      {{ error }} <RouterLink to="/logs">查看运行日志 →</RouterLink>
+      {{ error }} <RouterLink to="/logs">{{ t('workspace.viewLogs') }}</RouterLink>
     </div>
     <section class="connection-hero" :class="{ connected: conn.isConnected }">
       <div class="hero-info">
-        <span class="hero-kicker"
-          ><span class="status-dot" />{{
-            conn.isConnected
-              ? "CONNECTED"
-              : conn.isBusy
-                ? "CONNECTING"
-                : "YOUR PRIVATE CONNECTION"
-          }}</span
-        >
-        <h2>{{ stateLabel }}</h2>
+        <span class="hero-kicker"><i class="status-dot" />{{ t("workspace.connectionStatus") }}</span>
+        <h2 aria-live="polite">{{ stateLabel }}</h2>
         <p>{{ stateDescription }}</p>
-        <div class="power-row">
-          <button
-            class="power-button"
-            :disabled="actionBusy || conn.isBusy"
-            :aria-label="
-              conn.isConnected
-                ? '断开连接'
-                : canConnect
-                  ? '立即连接'
-                  : '选择套餐'
-            "
-            @click="toggleConnection"
-          >
-            <AppIcon
-              :name="conn.isBusy ? 'refresh' : 'power'"
-              :size="27"
-              :class="{ spin: conn.isBusy }"
-            />
-          </button>
-          <div>
-            <strong>{{
-              conn.isConnected
-                ? "点击断开连接"
-                : conn.isBusy
-                  ? "连接中…"
-                  : canConnect
-                    ? "点击立即连接"
-                    : "选择适合你的套餐"
-            }}</strong
-            ><span>{{
-              conn.isConnected ? "已连接 " + uptime : "安全连接，从这里开始"
-            }}</span>
-          </div>
-        </div>
+        <button class="power-button" :disabled="actionBusy || outboundBusy || conn.isBusy || (loading && !auth.subscribe && !conn.isConnected)"
+          @click="toggleConnection">
+          <AppIcon :name="conn.isBusy ? 'refresh' : 'power'" :size="19" :class="{ spin: conn.isBusy }" />
+          {{ actionLabel }}
+        </button>
         <div class="hero-controls">
           <button class="selected-node" @click="router.push('/nodes')">
             <AppIcon name="globe" :size="15" /><span>{{ selected }}</span
             ><AppIcon name="chevron" :size="13" />
           </button>
-          <div class="outbound-switch" role="radiogroup" aria-label="出站模式">
+          <div class="outbound-switch" role="radiogroup" :aria-label="t('workspace.outboundMode')" @keydown="navigateModes">
             <button
               v-for="option in outboundOptions"
               :key="option.value"
               role="radio"
+              :tabindex="conn.outboundMode === option.value ? 0 : -1"
               :aria-checked="conn.outboundMode === option.value"
               :class="{ active: conn.outboundMode === option.value }"
-              :disabled="outboundBusy || conn.isBusy"
+              :aria-disabled="actionBusy || outboundBusy || conn.isBusy"
               :title="option.hint"
               @click="changeOutbound(option.value)"
             >
@@ -302,46 +276,46 @@ onUnmounted(() => clearInterval(timer));
       </div>
       <div class="hero-map">
         <div class="hero-map-heading">
-          <span>GLOBAL NETWORK</span
+          <span>{{ t("workspace.nodeMap") }}</span
           ><span class="hero-chip"
             ><AppIcon name="shield" :size="12" />{{
-              conn.currentMode === "tun" ? "TUN 网络接管" : "系统代理"
+              conn.currentMode === "tun" ? t('workspace.tun') : t('workspace.proxy')
             }}</span
           >
         </div>
         <NetworkMap :selected="selected" :connected="conn.isConnected" />
         <div class="map-footer">
-          <span><i class="status-dot" />{{ nodes.raw.length }} 条精选线路</span
-          ><span>{{ nodes.countries.length }} 个地区 · 随心切换</span>
+          <span><i class="status-dot" />{{ t("workspace.routeCount", { count: nodes.raw.length }) }}</span
+          ><span>{{ t("workspace.regionCount", { count: nodes.countries.length }) }}</span>
         </div>
       </div>
     </section>
     <div v-if="conn.wasDowngraded" class="info-note dashboard-error">
-      本次连接使用系统代理。TUN 权限未就绪，可在设置中检查辅助服务。
+      {{ t('workspace.fallback') }}
     </div>
-    <section class="stat-grid" aria-label="连接概况">
+    <section class="stat-grid" :aria-label="t('workspace.metrics')">
       <div class="stat-card">
         <span class="stat-icon purple"><AppIcon name="down" :size="19" /></span>
         <div>
-          <span class="stat-label">下载速度</span
+          <span class="stat-label">{{ t('workspace.downSpeed') }}</span
           ><strong>{{ bytes(conn.traffic.down) }}<small>/s</small></strong>
         </div>
-        <span class="stat-trend">实时</span>
+
       </div>
       <div class="stat-card">
         <span class="stat-icon blue"><AppIcon name="up" :size="19" /></span>
         <div>
-          <span class="stat-label">上传速度</span
+          <span class="stat-label">{{ t('workspace.upSpeed') }}</span
           ><strong>{{ bytes(conn.traffic.up) }}<small>/s</small></strong>
         </div>
-        <span class="stat-trend">实时</span>
+
       </div>
       <div class="stat-card">
         <span class="stat-icon orange"
           ><AppIcon name="activity" :size="19"
         /></span>
         <div>
-          <span class="stat-label">本期剩余流量</span
+          <span class="stat-label">{{ t('workspace.remainingData') }}</span
           ><strong
             >{{ bytes(remaining)
             }}<small>/ {{ bytes(total, 0) }}</small></strong
@@ -351,68 +325,66 @@ onUnmounted(() => clearInterval(timer));
       <div class="stat-card">
         <span class="stat-icon green"><AppIcon name="clock" :size="19" /></span>
         <div>
-          <span class="stat-label">订阅剩余时间</span
+          <span class="stat-label">{{ t('workspace.timeLeft') }}</span
           ><strong
-            >{{ auth.subscribe?.plan_id ? (days ?? "长期") : "—"
-            }}<small v-if="days !== null">天</small></strong
+            >{{ auth.subscribe?.plan_id ? (days ?? t('workspace.lifetime')) : "—"
+            }}<small v-if="days !== null">{{ t('workspace.day') }}</small></strong
           >
         </div>
-        <span v-if="days !== null && days <= 7" class="stat-trend warning"
-          >即将到期</span
+        <span v-if="days !== null && days > 0 && days <= 7" class="stat-trend warning"
+          >{{ t('workspace.expiring') }}</span
         >
       </div>
     </section>
     <div class="dashboard-middle">
       <section class="panel traffic-panel">
         <div class="section-title">
-          <h2>流量趋势</h2>
-          <span class="chart-period"><i class="status-dot" />最近 2 分钟</span>
+          <h2>{{ t('workspace.traffic') }}</h2>
+          <span class="chart-period"><i class="status-dot" />{{ t('workspace.lastMinutes') }}</span>
         </div>
         <div class="chart-summary">
           <strong>{{
             bytes(conn.traffic.down_total + conn.traffic.up_total)
           }}</strong
-          ><span>本次连接累计流量</span>
+          ><span>{{ t('workspace.sessionTotal') }}</span>
         </div>
         <div class="chart-grid">
           <TrafficChart :history="conn.trafficHistory" :height="95" />
-          <div v-if="conn.trafficHistory.length < 2" class="chart-placeholder">
-            连接后，流量趋势将在这里呈现
+          <div v-if="!conn.isConnected && !conn.trafficHistory.length" class="chart-placeholder">
+            {{ t('workspace.emptyChart') }}
           </div>
         </div>
         <div class="chart-axis">
-          <span>120 秒前</span><span>90 秒</span><span>60 秒</span
-          ><span>30 秒</span><span>现在</span>
+          <span>{{ t('workspace.ago120') }}</span><span>{{ t('workspace.ago90') }}</span><span>{{ t('workspace.ago60') }}</span
+          ><span>{{ t('workspace.ago30') }}</span><span>{{ t('workspace.now') }}</span>
         </div>
       </section>
       <section class="panel plan-panel">
         <div class="section-title">
-          <h2>我的订阅</h2>
+          <h2>{{ t('workspace.subscription') }}</h2>
           <span class="badge">{{
-            expired ? "已到期" : auth.subscribe?.plan_id ? "使用中" : "待开通"
+            expired ? t('workspace.expired') : auth.subscribe?.plan_id ? t('workspace.active') : t('workspace.pending')
           }}</span>
         </div>
         <div class="plan-name">
           <span class="plan-gem"><AppIcon name="lightning" :size="26" /></span>
           <div>
             <h3>
-              {{ plans.nameFor(auth.subscribe?.plan_id) || "开启你的连接之旅" }}
+              {{ plans.nameFor(auth.subscribe?.plan_id) || (auth.subscribe?.plan_id ? t("workspace.subscription") : t("workspace.noSubscription")) }}
             </h3>
             <p>
               {{
                 days === null
-                  ? "按需选择，自由连接"
+                  ? (auth.subscribe?.plan_id ? t("workspace.noExpiry") : t("workspace.subscribeDetail"))
                   : days > 0
-                    ? new Date(
-                        (auth.subscribe?.expired_at || 0) * 1000,
-                      ).toLocaleDateString("zh-CN") + " 到期"
-                    : "续费即可继续使用"
+                    ? t("workspace.expiryDate", { date: new Date((auth.subscribe?.expired_at || 0) * 1000).toLocaleDateString(locale) })
+                    : t('workspace.renewInfo')
               }}
             </p>
           </div>
         </div>
         <div class="quota-label">
-          <span>本期流量</span
+          <span>{{ t('workspace.quota') }}</span
           ><strong
             >{{ bytes(used) }} <small>/ {{ bytes(total, 0) }}</small></strong
           >
@@ -421,27 +393,28 @@ onUnmounted(() => clearInterval(timer));
         <div class="quota-hint">
           {{
             auth.subscribe?.reset_day
-              ? auth.subscribe.reset_day + " 天后重置流量"
-              : "流量与有效期以账户为准"
+              ? t("workspace.resetDays", { days: auth.subscribe.reset_day })
+              : t('workspace.quotaHint')
           }}
         </div>
         <RouterLink
           v-if="features.enabled('purchase')"
           to="/plans"
           class="button soft plan-cta"
-          >{{ auth.subscribe?.plan_id ? "续费 / 升级套餐" : "浏览订阅套餐"
+          >{{ auth.subscribe?.plan_id ? t('workspace.renew') : t('workspace.browsePlans')
           }}<AppIcon name="arrow" :size="16"
         /></RouterLink>
       </section>
     </div>
+    <NetworkDiagnostics />
     <div class="dashboard-bottom">
       <section class="panel recommended-panel">
         <div class="section-title">
           <h2>
-            精选线路 <span>{{ nodes.raw.length }}</span>
+            {{ t('workspace.recommended') }} <span>{{ nodes.raw.length }}</span>
           </h2>
           <RouterLink to="/nodes" class="text-button"
-            >查看全部<AppIcon name="chevron" :size="13"
+            >{{ t('workspace.viewAll') }}<AppIcon name="chevron" :size="13"
           /></RouterLink>
         </div>
         <div v-if="!recommendations.length" class="empty-state compact">
@@ -449,8 +422,8 @@ onUnmounted(() => clearInterval(timer));
           <p>
             {{
               nodes.lastError
-                ? "线路暂时无法加载，请刷新重试"
-                : "订阅后即可查看你的专属线路"
+                ? t('workspace.nodeError')
+                : t('workspace.noNodes')
             }}
           </p>
         </div>
@@ -458,6 +431,7 @@ onUnmounted(() => clearInterval(timer));
           v-for="node in recommendations"
           :key="node.name"
           class="recommended-node"
+          :disabled="selectingNode || actionBusy || conn.isBusy"
           :class="{ selected: node.name === selected }"
           @click="selectNode(node.name)"
         >
@@ -466,7 +440,7 @@ onUnmounted(() => clearInterval(timer));
             <strong>{{ node.name }}</strong
             ><small
               >{{ node.kind.toUpperCase() }} ·
-              {{ node.geo?.country || "全球线路" }}</small
+              {{ (locale === "en-US" ? node.geo?.label : node.geo?.country) || t('workspace.worldwide') }}</small
             >
           </div>
           <span v-if="prefs.latency[node.name]" class="node-delay"
@@ -475,20 +449,20 @@ onUnmounted(() => clearInterval(timer));
             }}
             ms</span
           ><span v-else-if="node.name === selected" class="node-selected"
-            >当前选择</span
+            >{{ t('workspace.selected') }}</span
           ><AppIcon v-else name="chevron" :size="14" />
         </button>
       </section>
       <section v-if="features.enabled('notice')" class="panel notice-panel">
         <div class="section-title">
-          <h2>最新公告</h2>
+          <h2>{{ t('workspace.latestNotices') }}</h2>
           <RouterLink to="/notices" class="text-button"
-            >全部公告<AppIcon name="chevron" :size="13"
+            >{{ t('workspace.allNotices') }}<AppIcon name="chevron" :size="13"
           /></RouterLink>
         </div>
         <div v-if="!notices.length" class="empty-state compact">
           <AppIcon name="bell" :size="27" />
-          <p>{{ noticesError ? "公告暂时无法加载" : "暂时没有新公告" }}</p>
+          <p>{{ noticesError ? t('workspace.noticesError') : t('workspace.noNotices') }}</p>
         </div>
         <RouterLink
           v-for="notice in notices"
@@ -503,9 +477,9 @@ onUnmounted(() => clearInterval(timer));
               >{{
                 notice.created_at
                   ? new Date(notice.created_at * 1000).toLocaleDateString(
-                      "zh-CN",
+                      locale,
                     )
-                  : "最新消息"
+                  : t('workspace.latest')
               }}<span v-if="notice.tags?.length">{{
                 notice.tags[0]
               }}</span></small
@@ -521,197 +495,47 @@ onUnmounted(() => clearInterval(timer));
 .dashboard-bottom > * {
   min-width: 0;
 }
-.greeting-star {
-  font-size: 27px;
-  color: #c5b3e9;
-  display: inline-block;
-  vertical-align: middle;
-  margin-left: 5px;
-}
-.dashboard-error {
-  margin-bottom: 18px;
-}
-.dashboard-error a {
-  float: right;
-}
+.dashboard > .network-diagnostics { margin-top: 20px; }
+.dashboard-error { margin-bottom: 18px; }
+.dashboard-error a { margin-inline-start: 12px; }
 .connection-hero {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
-  padding: 30px 32px 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(22px, 3vw, 48px);
+  padding: clamp(24px, 3vw, 42px);
   border-radius: 20px;
-  background: linear-gradient(112deg, #eeebfd, #f3f0fc 58%, #eeebf9);
-  border: 1px solid #e5dff6;
-  gap: 20px;
-  min-height: 281px;
-}
-.hero-kicker {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 9px;
-  letter-spacing: 1.6px;
-  color: #9886c8;
-  font-weight: 600;
-}
-.hero-kicker .status-dot {
-  width: 5px;
-  height: 5px;
-}
-.hero-info h2 {
-  font-size: 27px;
-  letter-spacing: -0.5px;
-  margin: 17px 0 8px;
-  color: #4a426e;
-  font-weight: 650;
-}
-.hero-info > p {
-  font-size: 12px;
-  color: #9188ab;
-  max-width: 320px;
-  margin-bottom: 22px;
-}
-.power-row {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-}
-.power-button {
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #8d73d9;
-  width: 61px;
-  height: 61px;
-  border-radius: 50%;
-  border: 5px solid #e5defa;
-  box-shadow: 0 4px 12px #7c64b010;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-.power-button:hover {
-  transform: scale(1.04);
-  box-shadow: 0 5px 20px #7c64b024;
-}
-.connected .power-button {
-  background: #8871d8;
+  background: linear-gradient(115deg, #26283f, #343453 60%, #49416c);
   color: #fff;
-  border-color: #e2d8f9;
+  box-shadow: var(--shadow);
 }
-.power-row strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 550;
-  color: #665488;
-}
-.power-row span {
-  font-size: 10px;
-  color: #a195b8;
-  display: block;
-  margin-top: 3px;
-  font-variant-numeric: tabular-nums;
-}
-.hero-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 20px;
-}
-.selected-node {
-  border: 0;
-  background: #ffffff85;
-  padding: 8px 11px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: #7c6b9c;
-  max-width: 100%;
-}
-.outbound-switch {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 8px;
-  background: #ffffff85;
-}
-.outbound-switch button {
-  border: 0;
-  background: none;
-  padding: 5px 11px;
-  border-radius: 6px;
-  font-size: 11px;
-  color: #8f80ab;
-}
-.outbound-switch button.active {
-  background: #fff;
-  color: #6f58c9;
-  font-weight: 600;
-  box-shadow: 0 2px 5px #7c64b014;
-}
-.outbound-switch button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.hero-info > .outbound-hint {
-  font-size: 10px;
-  margin: 9px 0 0;
-  max-width: 340px;
-}
-.selected-node > span {
-  max-width: 245px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hero-map {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.hero-map-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #b4a6cc;
-  font-size: 8px;
-  letter-spacing: 1.4px;
-}
-.hero-chip {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 9px;
-  letter-spacing: 0;
-  border: 1px solid #ddd5eb;
-  padding: 4px 7px;
-  border-radius: 5px;
-  color: #9b8bb6;
-}
-.hero-map :deep(.network-map) {
-  min-height: 190px;
-  flex: 1;
-}
-.map-footer {
-  display: flex;
-  justify-content: space-between;
-  color: #a499b8;
-  font-size: 9px;
-  margin-top: 5px;
-}
-.map-footer > span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.map-footer .status-dot {
-  width: 4px;
-  height: 4px;
-  color: #9883c9;
-}
+.hero-info { min-width: 0; }
+.hero-info h2 { margin: 10px 0 4px; font-size: clamp(26px, 2.5vw, 38px); letter-spacing: -.035em; }
+.hero-info > p { color: #d2d0e6; margin: 0 0 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.hero-kicker, .hero-map-heading, .map-footer, .hero-chip, .map-footer span { display: flex; align-items: center; gap: 7px; }
+.hero-kicker, .hero-map-heading { font-size: 12px; font-weight: 550; color: #e5e2f1; }
+.hero-kicker .status-dot { background: #b4accb; }
+.connected .hero-kicker .status-dot { background: #7eeac6; }
+.power-button, .selected-node, .outbound-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; }
+.power-button { border: 0; background: #f1eeff; color: #31294c; font-weight: 650; min-height: 42px; padding: 8px 18px; }
+.power-button:hover { background: white; }
+.connected .power-button { background: #cef6e8; color: #185e49; }
+.hero-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.selected-node, .outbound-switch { background: #ffffff0b; border: 1px solid #ffffff40; color: #eeedfb; }
+.selected-node { padding: 7px 10px; max-width: 100%; font-size: 12px; }
+.selected-node span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selected-node svg { flex-shrink: 0; }
+.selected-node:hover { background: #ffffff1f; }
+.outbound-switch { display: inline-flex; padding: 3px; border-radius: 8px; }
+.outbound-switch button { background: none; border: 0; font-size: 12px; padding: 5px 11px; border-radius: 5px; color: #e0ddee; }
+.outbound-switch button[aria-disabled="true"] { opacity: .6; cursor: progress; }
+.outbound-switch button.active { background: #ddd8fa; color: #352e54; font-weight: 650; }
+.hero-info > .outbound-hint { color: #c9c5dd; font-size: 12px; margin: 10px 0 0; }
+.connection-hero button:focus-visible { outline-color: white; }
+.hero-map { border-left: 1px solid #ffffff24; padding-left: clamp(20px, 2vw, 36px); min-width: 0; display: flex; flex-direction: column; justify-content: space-between; }
+.hero-map-heading, .map-footer { justify-content: space-between; flex-wrap: wrap; }
+.hero-chip { color: #e3def7; font-size: 11px; border-radius: 12px; border: 1px solid #ffffff38; padding: 2px 8px; }
+.hero-map :deep(.network-map) { flex: 1; min-height: 130px; }
+.map-footer { color: #d3d0e0; font-size: 11px; }
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1066,210 +890,32 @@ onUnmounted(() => clearInterval(timer));
   font-size: 11px;
   margin: 10px 0 0;
 }
-:global([data-theme="dark"]) .connection-hero {
-  background: linear-gradient(110deg, #302943, #242239);
-  border-color: #3a324d;
+@media (max-width: 1200px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-middle, .dashboard-bottom { gap: 14px; }
 }
-:global([data-theme="dark"]) .hero-info h2 {
-  color: #d7cdef;
+@media (max-width: 980px) {
+  .connection-hero { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+  .dashboard-middle { grid-template-columns: minmax(0, 1fr); }
 }
-:global([data-theme="dark"]) .hero-info > p {
-  color: #9f93b7;
+@media (max-width: 620px) {
+  .connection-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px; }
+  .hero-map { padding: 12px 0 0; border: 0; border-top: 1px solid #ffffff28; }
+  .hero-map-heading { align-items: center; }
+  .hero-map :deep(.network-map) { display: none; }
+  .map-footer { margin-top: 6px; }
+  .dashboard-bottom { grid-template-columns: minmax(0, 1fr); }
+  .stat-grid { gap: 10px; margin: 14px 0; }
+  .stat-card { padding: 14px 12px; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 }
-:global([data-theme="dark"]) .selected-node,
-:global([data-theme="dark"]) .outbound-switch {
-  background: #302c43;
-}
-:global([data-theme="dark"]) .outbound-switch button {
-  color: #a79bc4;
-}
-:global([data-theme="dark"]) .outbound-switch button.active {
-  background: #45405f;
-  color: #d9cffb;
-}
-@media (min-width: 1450px) {
-  .connection-hero {
-    min-height: 310px;
-    padding: 34px 40px;
-  }
-  .hero-info h2 {
-    font-size: 31px;
-  }
-  .hero-map :deep(.network-map) {
-    min-height: 210px;
-  }
-  .stat-card {
-    padding: 23px 20px;
-  }
-  .stat-card strong {
-    font-size: 23px;
-  }
-  .chart-grid {
-    height: 154px;
-  }
-  .chart-grid :deep(.canvas) {
-    height: 114px;
-  }
-}
-@media (max-width: 1100px) {
-  .connection-hero {
-    padding: 26px;
-    grid-template-columns: 1fr 1fr;
-  }
-  .hero-info h2 {
-    font-size: 23px;
-  }
-  .stat-grid {
-    gap: 10px;
-  }
-  .stat-card {
-    padding: 16px 12px;
-    gap: 8px;
-  }
-  .stat-icon {
-    width: 29px;
-    height: 32px;
-  }
-  .stat-card strong {
-    font-size: 16px;
-  }
-  .stat-trend {
-    display: none;
-  }
-  .stat-card small {
-    font-size: 8px;
-  }
-  .dashboard-middle {
-    grid-template-columns: 1.2fr 1fr;
-    gap: 15px;
-  }
-  .dashboard-bottom {
-    gap: 15px;
-  }
-  .section-title h2 {
-    font-size: 15px;
-  }
-  .plan-panel {
-    padding: 21px;
-  }
-  .stat-label {
-    font-size: 9px;
-  }
-}
-@media (max-width: 900px) {
-  .stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .stat-card strong {
-    font-size: 21px;
-  }
-  .connection-hero {
-    padding: 24px;
-  }
-  .hero-map-heading > span:first-child {
-    display: none;
-  }
-  .hero-map-heading {
-    justify-content: flex-end;
-  }
-  .hero-info h2 {
-    font-size: 22px;
-  }
-  .hero-kicker {
-    font-size: 7px;
-  }
-  .power-row strong {
-    font-size: 11px;
-  }
-  .power-button {
-    width: 54px;
-    height: 54px;
-  }
-  .dashboard-middle {
-    grid-template-columns: 1fr 1fr;
-  }
-  .dashboard-bottom {
-    grid-template-columns: 1fr;
-  }
-  .map-footer {
-    font-size: 8px;
-  }
-}
-@media (max-width: 560px) {
-  .connection-hero {
-    grid-template-columns: 1fr;
-    min-height: 0;
-    position: relative;
-    overflow: hidden;
-    padding: 26px;
-  }
-  .hero-info {
-    position: relative;
-    z-index: 2;
-  }
-  .hero-info h2 {
-    font-size: 26px;
-  }
-  .hero-info > p {
-    font-size: 11px;
-    max-width: 240px;
-  }
-  .hero-map {
-    position: absolute;
-    inset: 72px -115px 25px 100px;
-    opacity: 0.35;
-    pointer-events: none;
-  }
-  .hero-map-heading,
-  .map-footer {
-    display: none;
-  }
-  .hero-map :deep(.map-caption) {
-    display: none;
-  }
-  .hero-kicker {
-    font-size: 8px;
-  }
-  .power-row strong {
-    font-size: 12px;
-  }
-  .hero-controls {
-    margin-top: 22px;
-  }
-  .dashboard-middle {
-    grid-template-columns: 1fr;
-  }
-  .dashboard-bottom {
-    grid-template-columns: 1fr;
-  }
-  .stat-card {
-    padding: 17px 12px;
-  }
-  .stat-card strong {
-    font-size: 19px;
-  }
-  .stat-label {
-    font-size: 9px;
-  }
-  .stat-grid {
-    margin: 16px 0;
-    gap: 10px;
-  }
-  .greeting-star {
-    font-size: 21px;
-  }
-  .page-heading .button {
-    font-size: 10px;
-    padding: 9px;
-  }
-  .page-heading .button svg {
-    width: 12px;
-  }
-  .dashboard-bottom {
-    margin-top: 16px;
-  }
-  .chart-grid {
-    height: 145px;
-  }
+.stat-card strong { white-space: normal; font-variant-numeric: tabular-nums; }
+.stat-card > div { min-width: 0; }
+.stat-card small { display: inline-block; }
+.stat-label, .chart-period, .recommended-node small, .notice-preview p { font-size: 12px; }
+.recommended-node strong, .notice-preview h3 { font-size: 13px; }
+.chart-axis, .notice-preview small { font-size: 10px; color: var(--muted); }
+@media (max-width: 400px) {
+  .stat-card { flex-direction: column; }
+  .stat-trend.warning { position: static; }
 }
 </style>

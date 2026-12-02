@@ -1,6 +1,8 @@
 package com.xboard.client.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xboard.client.R
+import com.xboard.client.core.ConnectionState
 import com.xboard.client.core.ProxyGroup
 import com.xboard.client.ui.components.EmptyState
 import com.xboard.client.vm.AppViewModel
@@ -53,6 +57,7 @@ fun NodesSheet(viewModel: AppViewModel, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val latencies = remember { mutableStateMapOf<String, UInt?>() }
     val scope = rememberCoroutineScope()
+    val testing = remember { mutableStateMapOf<String, Boolean>() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -75,29 +80,39 @@ fun NodesSheet(viewModel: AppViewModel, onDismiss: () -> Unit) {
                 ui.proxies.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxWidth().height(160.dp)) {
                         EmptyState(
-                            message = stringResource(R.string.connect_nodes_empty),
+                            message = stringResource(if (ui.state is ConnectionState.Connected) R.string.connect_nodes_empty else R.string.connect_nodes_needs_connect),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
                 else -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(items = ui.proxies, key = { it.name }) { group ->
-                            GroupCard(
-                                group = group,
-                                latencies = latencies,
-                                onPickNode = { node ->
-                                    viewModel.selectProxy(group.name, node)
-                                },
-                                onTestAll = {
-                                    scope.launch {
-                                        for (node in group.all) {
-                                            val ms = viewModel.latencyTest(node)
-                                            latencies[node] = ms
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ui.proxies.forEach { group ->
+                            item {
+                                GroupHeader(group, testing[group.name] == true) {
+                                    if (testing[group.name] != true) {
+                                        testing[group.name] = true
+                                        scope.launch {
+                                            try {
+                                                for (node in group.all) {
+                                                    latencies[node] = viewModel.latencyTest(node)
+                                                }
+                                            } finally {
+                                                testing.remove(group.name)
+                                            }
                                         }
                                     }
-                                },
-                            )
+                                }
+                            }
+                            items(group.all) { node ->
+                                NodeRow(
+                                    name = node,
+                                    selected = node == group.now,
+                                    tested = latencies.containsKey(node),
+                                    latencyMs = latencies[node],
+                                    onClick = { viewModel.selectProxy(group.name, node) },
+                                )
+                            }
                         }
                     }
                 }
@@ -107,52 +122,40 @@ fun NodesSheet(viewModel: AppViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun GroupCard(
+private fun GroupHeader(
     group: ProxyGroup,
-    latencies: Map<String, UInt?>,
-    onPickNode: (String) -> Unit,
+    testing: Boolean,
     onTestAll: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = group.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = group.kind,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AssistChip(
-                onClick = onTestAll,
-                label = { Text(stringResource(R.string.connect_nodes_test_all)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(AssistChipDefaults.IconSize),
-                    )
-                },
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = group.kind,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (node in group.all) {
-                NodeRow(
-                    name = node,
-                    selected = node == group.now,
-                    latencyMs = latencies[node],
-                    onClick = { onPickNode(node) },
+        AssistChip(
+            onClick = onTestAll,
+            enabled = !testing,
+            label = { Text(stringResource(if (testing) R.string.connect_test_progress else R.string.connect_nodes_test_all)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = null,
+                    modifier = Modifier.size(AssistChipDefaults.IconSize),
                 )
-            }
-        }
+            },
+        )
     }
 }
 
@@ -160,6 +163,7 @@ private fun GroupCard(
 private fun NodeRow(
     name: String,
     selected: Boolean,
+    tested: Boolean,
     latencyMs: UInt?,
     onClick: () -> Unit,
 ) {
@@ -179,7 +183,8 @@ private fun NodeRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -202,16 +207,16 @@ private fun NodeRow(
                     color = onContainer,
                 )
             }
-            LatencyBadge(latencyMs = latencyMs)
+            if (tested) LatencyBadge(latencyMs = latencyMs)
         }
     }
 }
 
 @Composable
 private fun LatencyBadge(latencyMs: UInt?) {
-    if (latencyMs == null) return
-    val ms = latencyMs.toLong()
+    val ms = latencyMs?.toLong()
     val (label, tint) = when {
+        ms == null -> stringResource(R.string.connect_latency_failed) to MaterialTheme.colorScheme.error
         ms == 0L -> stringResource(R.string.connect_nodes_timeout) to MaterialTheme.colorScheme.error
         ms < 200L -> "${ms}ms" to MaterialTheme.colorScheme.tertiary
         ms < 500L -> "${ms}ms" to MaterialTheme.colorScheme.secondary

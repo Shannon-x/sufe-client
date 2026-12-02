@@ -7,11 +7,11 @@ import { ref } from "vue";
 const REFRESH_KEY = "sufe.subscriptionRefreshMinutes";
 const UPDATE_KEY = "sufe.autoCheckUpdate";
 export const SUBSCRIPTION_REFRESH_CHOICES = [
-  { minutes: 0, label: "关闭" },
-  { minutes: 30, label: "每 30 分钟" },
-  { minutes: 60, label: "每小时" },
-  { minutes: 360, label: "每 6 小时" },
-  { minutes: 1440, label: "每 24 小时" },
+  { minutes: 0, label: "ui.preferences.interval0" },
+  { minutes: 30, label: "ui.preferences.interval30" },
+  { minutes: 60, label: "ui.preferences.interval60" },
+  { minutes: 360, label: "ui.preferences.interval360" },
+  { minutes: 1440, label: "ui.preferences.interval1440" },
 ] as const;
 const DEFAULT_REFRESH_MINUTES = 60;
 

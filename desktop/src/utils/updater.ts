@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n";
 import type { DialogApi, MessageApi } from "naive-ui";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -19,20 +20,20 @@ interface UpdatePrompt {
 /// Resolves to whether an update was offered.
 export async function offerUpdate(ctx: UpdatePrompt): Promise<boolean> {
   if (!isDesktop) {
-    if (!ctx.silent) ctx.message.info("请在桌面客户端中检查更新");
+    if (!ctx.silent) ctx.message.info(i18n.global.t('ui.updater.updateDesktop'));
     return false;
   }
   try {
     const available = await check();
     if (!available) {
-      if (!ctx.silent) ctx.message.success("当前已经是最新版本");
+      if (!ctx.silent) ctx.message.success(i18n.global.t('ui.updater.upToDateVersion'));
       return false;
     }
     ctx.dialog.info({
-      title: "发现新版本 " + available.version,
-      content: available.body || "安装更新后将重新启动客户端。",
-      positiveText: "安装并重启",
-      negativeText: "稍后",
+      title: i18n.global.t('ui.updater.updateFound') + available.version,
+      content: available.body || i18n.global.t('ui.updater.restartHelp'),
+      positiveText: i18n.global.t('ui.updater.installRestart'),
+      negativeText: i18n.global.t('ui.updater.remindLater'),
       onPositiveClick: async () => {
         try {
           await ctx.disconnect();

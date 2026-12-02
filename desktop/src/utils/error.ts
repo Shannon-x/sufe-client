@@ -4,6 +4,10 @@ export function formatError(err: unknown, t: (k: string, v?: any) => string): st
   if (isCommandError(err)) {
     const e = err as CommandError;
     switch (e.kind) {
+      case "desktop_required":
+        return t("ui.app.desktopRequired");
+      case "preview_only":
+        return t("ui.app.previewOnly");
       case "network":
         return t("errors.network");
       case "unauthorized":

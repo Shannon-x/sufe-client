@@ -29,7 +29,7 @@ impl SystemProxySetter for DefaultSystemProxy {
             enable: true,
             host: ep.host.clone(),
             port: ep.port,
-            bypass: ep.bypass.join(","),
+            bypass: ep.bypass.join(if cfg!(windows) { ";" } else { "," }),
         };
         cfg.set_system_proxy()
             .map_err(|e| io::Error::other(format!("sysproxy set: {e}")))
