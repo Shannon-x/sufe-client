@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner';
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -9,7 +10,6 @@ import {
   NModal,
   NSpace,
   NSpin,
-  useMessage,
 } from "naive-ui";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { listen } from "@/platform";
@@ -46,7 +46,7 @@ const props = defineProps<{
 const emit = defineEmits<{ "update:show": [boolean]; done: [] }>();
 const router = useRouter();
 const { t } = useI18n();
-const toast = useMessage();
+
 const auth = useAuthStore();
 const stage = ref<"select" | "review" | "pending" | "complete" | "cancelled">(
   "select",
@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
     preset="card"
     :title="$t('ui.purchaseModal.confirmSubscription')"
     class="purchase-modal"
-    style="width: min(520px, calc(100vw - 32px)); border-radius: 24px"
+    style="width: min(520px, calc(100vw - 32px)); border-radius: 12px"
     :mask-closable="!busy"
     :closable="!busy"
     @update:show="close"
@@ -632,9 +632,10 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--lavender);
-  border-radius: 18px;
-  padding: 24px;
+  background: var(--surface-soft);
+  border-radius: 0;
+  border-block: 1px solid var(--border);
+  padding: 18px 12px;
   margin-bottom: 24px;
 }
 .summary h2 {
@@ -719,7 +720,7 @@ onBeforeUnmount(() => {
 }
 .payment-methods button.selected {
   border-color: var(--primary);
-  background: var(--lavender);
+  background: var(--accent-soft);
 }
 .payment-methods button:disabled {
   opacity: 0.55;
@@ -731,7 +732,7 @@ onBeforeUnmount(() => {
 }
 .payment-methods button small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .radio-dot {
   height: 13px;
@@ -768,7 +769,7 @@ onBeforeUnmount(() => {
 }
 .pending code {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   margin: 15px 0;
 }
@@ -776,9 +777,9 @@ onBeforeUnmount(() => {
 .success-mark {
   height: 78px;
   width: 78px;
-  border-radius: 24px;
+  border-radius: 12px;
   margin: 0 auto 20px;
-  background: var(--lavender);
+  background: var(--accent-soft);
   color: var(--primary);
   display: grid;
   place-items: center;

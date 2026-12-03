@@ -1,19 +1,12 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
   NButton,
-  NCard,
   NEmpty,
-  NLayout,
-  NLayoutContent,
-  NLayoutHeader,
   NSkeleton,
-  NSpace,
-  NTag,
-  NText,
-  useMessage,
 } from "naive-ui";
 import { api } from "@/api";
 import type { Notice } from "@/types";
@@ -21,7 +14,7 @@ import { formatError } from "@/utils/error";
 
 const { t, locale } = useI18n();
 const router = useRouter();
-const message = useMessage();
+
 
 const notices = ref<Notice[]>([]);
 const loading = ref(true);
@@ -72,112 +65,69 @@ const empty = computed(() => !loading.value && notices.value.length === 0);
 </script>
 
 <template>
-  <NLayout class="notices-shell">
-    <NLayoutHeader bordered class="notices-header">
-      <NSpace align="center" :size="10">
-        <NButton size="small" quaternary @click="router.push({ name: 'home' })">
-          ← {{ t("notices.back") }}
-        </NButton>
-        <NText strong>{{ t("notices.title") }}</NText>
-      </NSpace>
-      <NButton size="small" quaternary :loading="loading" @click="load">
-        {{ t("notices.refresh") }}
-      </NButton>
-    </NLayoutHeader>
-
-    <NLayoutContent class="notices-content">
-      <div class="list">
-        <template v-if="loading && notices.length === 0">
-          <NCard v-for="i in 3" :key="i" embedded class="notice-card">
-            <NSkeleton text :repeat="4" />
-          </NCard>
-        </template>
-
-        <NEmpty v-else-if="empty" :description="t('notices.empty')" />
-
-        <NCard
-          v-for="n in notices"
-          :key="n.id"
-          embedded
-          class="notice-card"
-          :title="n.title || t('notices.untitled')"
-        >
-          <template #header-extra>
-            <NText depth="3" class="meta">{{ fmtDate(n.created_at) }}</NText>
-          </template>
-
-          <NSpace v-if="n.tags.length" :size="4" class="tag-row">
-            <NTag
-              v-for="(tag, idx) in n.tags"
-              :key="`${n.id}-${idx}`"
-              size="small"
-              :bordered="false"
-              type="info"
-            >
-              {{ tag }}
-            </NTag>
-          </NSpace>
-
-          <img
-            v-if="n.img_url"
-            :src="n.img_url"
-            class="notice-img"
-            :alt="n.title"
-          />
-
-          <!-- Plain-text only; never v-html — backend content is staff-authored
-               but treated as untrusted. -->
-          <pre class="notice-body">{{ plainContent(n.content) }}</pre>
-        </NCard>
+  <section class="notices-shell">
+    <header class="page-heading">
+      <h1>{{ t("notices.title") }}</h1>
+      <div class="notice-actions">
+        <NButton secondary size="small" @click="router.push({ name: 'home' })">← {{ t("notices.back") }}</NButton>
+        <NButton secondary size="small" :loading="loading" @click="load">{{ t("notices.refresh") }}</NButton>
       </div>
-    </NLayoutContent>
-  </NLayout>
+    </header>
+    <div class="panel">
+      <NSkeleton v-if="loading && !notices.length" text :repeat="5" />
+      <NEmpty v-else-if="empty" :description="t('notices.empty')" />
+      <article v-for="notice in notices" :key="notice.id" class="notice">
+        <div class="notice-meta">
+          <time v-if="notice.created_at">{{ fmtDate(notice.created_at) }}</time>
+          <span v-for="tag in notice.tags" :key="tag" class="tag">{{ tag }}</span>
+        </div>
+        <h2>{{ notice.title || t("notices.untitled") }}</h2>
+        <img v-if="notice.img_url" :src="notice.img_url" :alt="notice.title" class="notice-img" loading="lazy" />
+        <p class="notice-body">{{ plainContent(notice.content) }}</p>
+      </article>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.notices-shell {
-  min-height: 100vh;
-  background: var(--n-color);
-}
-.notices-header {
+.notice-actions,
+.notice-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 20px;
-  gap: 16px;
+  gap: 8px;
 }
-.notices-content {
-  padding: 20px;
+.notice {
+  overflow-wrap: anywhere;
 }
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 760px;
-  margin: 0 auto;
+.notice + .notice {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 24px;
 }
-.notice-card {
-  border-radius: 10px;
-}
-.meta {
+.notice-meta {
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.tag-row {
-  margin-bottom: 8px;
+.tag {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 8px;
+}
+.notice h2 {
+  margin: 8px 0;
 }
 .notice-img {
   display: block;
   max-width: 100%;
-  border-radius: 6px;
-  margin: 4px 0 10px;
+  max-height: 360px;
+  object-fit: contain;
+  margin-bottom: 12px;
 }
 .notice-body {
+  max-width: 78ch;
   margin: 0;
   white-space: pre-wrap;
-  word-break: break-word;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.65;
+  line-height: 1.75;
 }
 </style>

@@ -57,3 +57,41 @@ test("restoring a session on a protected route skips the sign-in screen", async 
   await expect(page.locator(".bootstrap-veil")).toHaveAttribute("aria-busy", "false");
   await expect(page).toHaveURL(/#\/nodes$/);
 });
+
+test("quick navigation filters routes, accepts Enter and restores keyboard focus", async ({ page }) => {
+  await page.goto(base + "/?preview=1#/");
+  const trigger = page.getByRole("button", { name: "快速跳转" });
+  await expect(trigger).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "快速跳转" });
+  const input = dialog.getByRole("combobox");
+  await expect(input).toBeFocused();
+  await input.fill("xyzzy");
+  await expect(dialog.getByText("没有匹配的页面")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({ width: 640, height: 360 });
+  await trigger.click();
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(input).toHaveValue("");
+  await input.fill("节点");
+  await expect(dialog.getByRole("option", { name: "节点", exact: true })).toBeVisible();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/#\/nodes$/);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("new pages start at the top after scrolling a compact view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 710 });
+  await page.goto(base + "/?preview=1#/settings");
+  await expect(page.getByRole("main")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await page.evaluate(() => { window.location.hash = "/nodes"; });
+  await expect(page).toHaveURL(/#\/nodes$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import {
   computed,
   nextTick,
@@ -12,14 +13,12 @@ import { useI18n } from "vue-i18n";
 import {
   NAlert,
   NButton,
-  NCard,
   NInput,
   NPopconfirm,
   NSkeleton,
   NSpace,
   NTag,
   NText,
-  useMessage,
 } from "naive-ui";
 import { api } from "@/api";
 import type { TicketDetail } from "@/types";
@@ -29,7 +28,6 @@ const props = defineProps<{ id: number }>();
 
 const { t, locale } = useI18n();
 const router = useRouter();
-const message = useMessage();
 
 const ticket = ref<TicketDetail | null>(null);
 const loading = ref(true);
@@ -170,14 +168,14 @@ function plain(html: string): string {
         >
           ← {{ t("tickets.back") }}
         </NButton>
-        <NText strong>{{ t("tickets.detailTitle") }}</NText>
+        <span>{{ t("tickets.detailTitle") }}</span>
       </NSpace>
       <NButton size="small" quaternary :loading="loading" @click="load">
         {{ t("tickets.refresh") }}
       </NButton>
     </div>
 
-    <div class="td-content">
+    <div class="td-content panel">
       <div class="container">
         <NAlert v-if="loadError" type="warning" :show-icon="false"
           >{{ loadError }}<NButton text @click="load">{{ $t('ui.plans.reload') }}</NButton></NAlert
@@ -185,11 +183,11 @@ function plain(html: string): string {
         <NSkeleton v-if="loading && !ticket" text :repeat="6" />
 
         <template v-else-if="ticket">
-          <NCard embedded class="meta-card">
+          <header class="ticket-meta">
             <NSpace vertical :size="8">
-              <NText strong class="subject">
+              <h1 class="subject">
                 {{ ticket.subject || `#${ticket.id}` }}
-              </NText>
+              </h1>
               <NSpace :size="6">
                 <NTag
                   size="small"
@@ -218,7 +216,7 @@ function plain(html: string): string {
                 </NText>
               </NSpace>
             </NSpace>
-          </NCard>
+          </header>
 
           <div ref="messageContainer" class="thread">
             <div
@@ -237,7 +235,7 @@ function plain(html: string): string {
             </NText>
           </div>
 
-          <NCard v-if="isOpen" embedded class="reply-card">
+          <section v-if="isOpen" class="reply-form">
             <NInput
               v-model:value="replyDraft"
               type="textarea"
@@ -269,7 +267,7 @@ function plain(html: string): string {
                 {{ t("tickets.reply.send") }}
               </NButton>
             </NSpace>
-          </NCard>
+          </section>
 
           <NAlert v-else type="default" :show-icon="false" class="closed-alert">
             {{ t("tickets.closedHint") }}
@@ -291,23 +289,20 @@ function plain(html: string): string {
   margin-bottom: 22px;
   gap: 16px;
 }
-.td-content {
-  padding: 26px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 24px;
-}
+
 .container {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.meta-card {
-  border-radius: 16px;
-  background: var(--surface-soft);
+.ticket-meta {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
 }
 .subject {
-  font-size: 16px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 21px;
 }
 .meta-date {
   font-size: 12px;
@@ -357,12 +352,12 @@ function plain(html: string): string {
 .bubble-meta {
   margin-top: 4px;
   font-size: 11px;
-  opacity: 0.55;
+  color: inherit;
   font-variant-numeric: tabular-nums;
 }
-.reply-card {
-  border-radius: 16px;
-  background: var(--surface-soft);
+.reply-form {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
 }
 .reply-actions {
   margin-top: 10px;

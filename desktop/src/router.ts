@@ -15,6 +15,10 @@ export function isRouteEnabled(name: unknown): boolean {
 
 export const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition;
+    if (to.path !== from.path) return { top: 0 };
+  },
   routes: [
     {
       path: "/login",

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, h, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
   NButton,
@@ -14,8 +15,6 @@ import {
   NSkeleton,
   NSpace,
   NTag,
-  NText,
-  useMessage,
 } from "naive-ui";
 import type { DataTableColumns, SelectOption } from "naive-ui";
 import { api } from "@/api";
@@ -24,7 +23,6 @@ import { formatError } from "@/utils/error";
 
 const { t, locale } = useI18n();
 const router = useRouter();
-const message = useMessage();
 
 const tickets = ref<Ticket[]>([]);
 const loading = ref(true);
@@ -128,7 +126,10 @@ const columns: DataTableColumns<Ticket> = [
     key: "subject",
     minWidth: 200,
     render: (row) =>
-      h(NText, { strong: true }, () => row.subject || `#${row.id}`),
+      h(RouterLink, {
+        to: { name: "ticket-detail", params: { id: row.id } },
+        onClick: (event: MouseEvent) => event.stopPropagation(),
+      }, () => row.subject || `#${row.id}`),
   },
   {
     title: () => t("tickets.col.level"),
@@ -177,7 +178,7 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 
 <template>
   <section class="tickets-shell">
-    <div class="tickets-header">
+    <div class="page-heading">
       <div>
         <h1>{{ $t('ui.tickets.ticketTitle') }}</h1>
         <p>{{ $t('ui.tickets.ticketDescription') }}</p>
@@ -192,37 +193,36 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
       </NSpace>
     </div>
 
-    <div class="tickets-content">
-      <div class="container">
-        <template v-if="loading && tickets.length === 0">
-          <NSkeleton text :repeat="6" />
+    <div class="tickets-content panel">
+      <template v-if="loading && tickets.length === 0">
+        <NSkeleton text :repeat="6" />
+      </template>
+
+      <NEmpty v-else-if="empty" :description="t('tickets.empty')">
+        <template #extra>
+          <NButton size="small" type="primary" @click="openComposer">
+            + {{ t("tickets.composer.new") }}
+          </NButton>
         </template>
+      </NEmpty>
 
-        <NEmpty v-else-if="empty" :description="t('tickets.empty')">
-          <template #extra>
-            <NButton size="small" type="primary" @click="openComposer">
-              + {{ t("tickets.composer.new") }}
-            </NButton>
-          </template>
-        </NEmpty>
-
-        <NDataTable
-          v-else
-          :columns="columns"
-          :data="tickets"
-          :row-key="(row: Ticket) => row.id"
-          :row-props="rowProps"
-          :bordered="false"
-          size="large"
-        />
-      </div>
+      <NDataTable
+        v-else
+        :columns="columns"
+        :scroll-x="620"
+        :data="tickets"
+        :row-key="(row: Ticket) => row.id"
+        :row-props="rowProps"
+        :bordered="false"
+        size="large"
+      />
     </div>
 
     <NModal
       v-model:show="composerOpen"
       preset="card"
       :title="t('tickets.composer.title')"
-      style="width: min(520px, calc(100vw - 32px)); border-radius: 24px"
+      style="width: min(520px, calc(100vw - 32px)); border-radius: 12px"
       :mask-closable="!submitting"
       :closable="!submitting"
     >
@@ -278,33 +278,7 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
 .tickets-shell {
   color: var(--text);
 }
-.tickets-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 5px 0 28px;
-  gap: 16px;
-}
-.tickets-content {
-  padding: 26px;
-  border-radius: 24px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.container {
-  width: 100%;
-}
-.tickets-header h1 {
-  font-size: 27px;
-  letter-spacing: -0.6px;
-  font-weight: 650;
-  margin: 11px 0 10px;
-}
-.tickets-header p {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0;
-}
+
 .tickets-content :deep(.n-empty) {
   padding: 55px 0;
 }
@@ -318,19 +292,5 @@ const empty = computed(() => !loading.value && tickets.value.length === 0);
   padding-top: 22px;
   padding-bottom: 22px;
 }
-.tickets-header :deep(.n-button) {
-  border-radius: 10px;
-}
-@media (max-width: 760px) {
-  .tickets-header {
-    flex-wrap: wrap;
-  }
-  .tickets-header h1 {
-    font-size: 23px;
-  }
-  .tickets-content {
-    padding: 14px;
-    overflow: auto;
-  }
-}
+
 </style>

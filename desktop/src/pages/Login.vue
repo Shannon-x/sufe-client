@@ -1,25 +1,21 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
   NButton,
-  NCard,
-  NDivider,
   NForm,
   NFormItem,
   NH1,
   NImage,
   NInput,
   NSpace,
-  NText,
-  useMessage,
   type FormInst,
   type FormRules,
 } from "naive-ui";
 import { useAuthStore } from "@/stores/auth";
 import { useSiteStore } from "@/stores/site";
-import { useThemeStore } from "@/stores/theme";
 import { formatError } from "@/utils/error";
 import CaptchaWidget from "@/components/CaptchaWidget.vue";
 
@@ -28,8 +24,7 @@ const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
 const site = useSiteStore();
-const theme = useThemeStore();
-const message = useMessage();
+
 
 const formRef = ref<FormInst | null>(null);
 const captchaRef = ref<InstanceType<typeof CaptchaWidget> | null>(null);
@@ -125,114 +120,70 @@ async function onSubmit() {
 
 <template>
   <div class="login-shell">
-    <NCard class="login-card" :bordered="false" size="large">
-      <div class="login-head">
-        <NImage
-          v-if="siteConfig?.logo"
-          :src="siteConfig.logo"
-          width="64"
-          height="64"
-          preview-disabled
-          object-fit="contain"
-          class="brand-logo"
+    <div class="login-head">
+      <NImage
+        v-if="siteConfig?.logo"
+        :src="siteConfig.logo"
+        width="64"
+        height="64"
+        preview-disabled
+        object-fit="contain"
+        class="brand-logo"
+      />
+      <NH1 class="brand">{{ t("workspace.welcome") }}</NH1>
+    </div>
+    <NForm
+      ref="formRef"
+      @submit.prevent="onSubmit"
+      :model="model"
+      :rules="rules"
+      label-placement="top"
+      require-mark-placement="right-hanging"
+      size="large"
+    >
+      <NFormItem :label="t('login.emailLabel')" path="email">
+        <NInput
+          v-model:value="model.email"
+          type="text"
+          :input-props="{
+            autocomplete: 'username',
+            inputmode: 'email',
+            'aria-label': t('login.emailLabel'),
+          }"
+          placeholder="user@example.com"
+          clearable
         />
-        <NH1 class="brand">{{ t("workspace.welcome") }}</NH1>
-        <!-- Plain text only — never v-html — backend description is untrusted. -->
-        <NText v-if="siteConfig?.app_description" depth="3">
-          {{ siteConfig?.app_description }}
-        </NText>
-      </div>
-      <NDivider />
-      <NForm
-        ref="formRef"
-        @submit.prevent="onSubmit"
-        :model="model"
-        :rules="rules"
-        label-placement="top"
-        require-mark-placement="right-hanging"
-        size="large"
-      >
-        <NFormItem :label="t('login.emailLabel')" path="email">
-          <NInput
-            v-model:value="model.email"
-            type="text"
-            :input-props="{ autocomplete: 'username', inputmode: 'email' }"
-            placeholder="user@example.com"
-            clearable
-          />
-        </NFormItem>
-        <NFormItem :label="t('login.passwordLabel')" path="password">
-          <NInput
-            v-model:value="model.password"
-            type="password"
-            :input-props="{ autocomplete: 'current-password' }"
-            show-password-on="mousedown"
-            placeholder="••••••••"
-          />
-        </NFormItem>
-        <CaptchaWidget
-          v-if="siteConfig"
-          ref="captchaRef"
-          :site-config="siteConfig"
-          @token="(v: string) => (captchaToken = v)"
-          @error="captchaToken = null"
+      </NFormItem>
+      <NFormItem :label="t('login.passwordLabel')" path="password">
+        <NInput
+          v-model:value="model.password"
+          type="password"
+          :input-props="{ autocomplete: 'current-password', 'aria-label': t('login.passwordLabel') }"
+          show-password-on="mousedown"
+          placeholder="••••••••"
         />
-        <p v-if="submitError" class="error-note" role="alert">{{ submitError }}</p>
-        <NSpace vertical>
-          <NButton
-            type="primary"
-            block
-            attr-type="submit"
-            :loading="submitting"
-          >
-            {{ submitting ? t("login.submitting") : t("login.submit") }}
+      </NFormItem>
+      <CaptchaWidget
+        v-if="siteConfig"
+        ref="captchaRef"
+        :site-config="siteConfig"
+        @token="(v: string) => (captchaToken = v)"
+        @error="captchaToken = null"
+      />
+      <p v-if="submitError" class="error-note" role="alert">{{ submitError }}</p>
+      <NSpace vertical>
+        <NButton type="primary" block attr-type="submit" :loading="submitting">
+          {{ submitting ? t("login.submitting") : t("login.submit") }}
+        </NButton>
+        <NSpace justify="space-between">
+          <NButton text size="small" @click="router.push('/register')">
+            {{ t("login.toRegister") }}
           </NButton>
-          <NSpace justify="space-between">
-            <NSpace>
-              <NButton text size="small" @click="router.push('/register')">
-                {{ t("login.toRegister") }}
-              </NButton>
-              <NButton
-                text
-                size="small"
-                @click="router.push('/forget-password')"
-              >
-                {{ t("login.toForget") }}
-              </NButton>
-            </NSpace>
-            <NButton text size="small" :aria-label="t(theme.dark ? 'workspace.lightTheme' : 'workspace.darkTheme')" @click="theme.toggle">
-              {{ theme.dark ? "☀︎" : "☾" }}
-            </NButton>
-          </NSpace>
+          <NButton text size="small" @click="router.push('/forget-password')">
+            {{ t("login.toForget") }}
+          </NButton>
         </NSpace>
-      </NForm>
-    </NCard>
+      </NSpace>
+    </NForm>
   </div>
 </template>
-
-<style scoped>
-.login-shell {
-  width: 100%;
-}
-
-.login-card {
-  width: 100%;
-  max-width: 420px;
-  border-radius: 18px;
-
-}
-
-.login-head {
-  text-align: center;
-}
-
-.brand-logo {
-  margin: 0 auto 8px;
-  display: block;
-}
-
-.brand {
-  margin: 0 0 4px;
-  letter-spacing: 0.04em;
-}
-</style>

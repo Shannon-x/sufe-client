@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import { NSwitch, useMessage, useDialog } from "naive-ui";
+import { toast as message } from "vue-sonner";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useDialog } from "naive-ui";
+import UiSwitch from "@/components/UiSwitch.vue";
 import { useI18n } from "vue-i18n";
 import {
   isPermissionGranted,
@@ -37,9 +39,18 @@ const theme = useThemeStore(),
   conn = useConnectionStore(),
   features = useFeaturesStore(),
   background = useBackgroundStore(),
-  message = useMessage(),
   dialog = useDialog(),
-  { t, locale } = useI18n();
+  { t, locale } = useI18n({ useScope: "global" });
+const { t: localLabel } = useI18n({
+  useScope: "local",
+  messages: {
+    "zh-CN": { unavailableTun: "当前环境无法启用 TUN，可选择系统代理。" },
+    "en-US": {
+      unavailableTun:
+        "TUN is unavailable in this environment. You can use system proxy.",
+    },
+  },
+});
 const autoConnect = ref(
     localStorage.getItem("xboard.autoConnectOnStart") === "1",
   ),
@@ -59,16 +70,18 @@ const autoConnect = ref(
   hotkeyBusy = ref(false),
   error = ref("");
 const isMac = /Mac/i.test(navigator.userAgent);
-const hotkeyActions = computed<{ action: HotkeyAction; title: string; description: string }[]>(() => [
+const hotkeyActions = computed<
+  { action: HotkeyAction; title: string; description: string }[]
+>(() => [
   {
     action: "toggle_connection",
-    title: t('ui.preferences.toggleConnection'),
-    description: t('ui.preferences.toggleConnectionHelp'),
+    title: t("ui.preferences.toggleConnection"),
+    description: t("ui.preferences.toggleConnectionHelp"),
   },
   {
     action: "toggle_window",
-    title: t('ui.preferences.toggleWindow'),
-    description: t('ui.preferences.toggleWindowHelp'),
+    title: t("ui.preferences.toggleWindow"),
+    description: t("ui.preferences.toggleWindowHelp"),
   },
 ]);
 const hotkeyRows = computed(() =>
@@ -80,17 +93,20 @@ const hotkeyRows = computed(() =>
       inactive: !!binding?.accelerator && !binding.active,
       label: binding?.accelerator
         ? formatAccelerator(binding.accelerator, isMac, locale.value)
-        : t('ui.preferences.recordShortcut'),
+        : t("ui.preferences.recordShortcut"),
     };
   }),
 );
 const lastRefresh = computed(() =>
   background.lastSubscriptionRefresh
-    ? t('ui.preferences.lastSync') +
-      new Date(background.lastSubscriptionRefresh).toLocaleTimeString(locale.value, {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+    ? t("ui.preferences.lastSync") +
+      new Date(background.lastSubscriptionRefresh).toLocaleTimeString(
+        locale.value,
+        {
+          hour: "2-digit",
+          minute: "2-digit",
+        },
+      )
     : "",
 );
 async function load() {
@@ -114,7 +130,7 @@ async function load() {
   if (result[5].status === "fulfilled") launch.value = result[5].value;
   if (result[6].status === "fulfilled") hotkeys.value = result[6].value;
   if (result.some((r) => r.status === "rejected"))
-    error.value = t('ui.preferences.stateUnavailable');
+    error.value = t("ui.preferences.stateUnavailable");
   if (isDesktop)
     try {
       notifications.value = await isPermissionGranted();
@@ -126,9 +142,9 @@ function saveAuto(value: boolean) {
     localStorage.setItem("xboard.autoConnectOnStart", value ? "1" : "0");
     if (value) localStorage.removeItem("xboard.manualDisconnect");
     autoConnect.value = value;
-    message.success(t('ui.preferences.launchSaved'));
+    message.success(t("ui.preferences.launchSaved"));
   } catch {
-    message.error(t('ui.preferences.saveFailed'));
+    message.error(t("ui.preferences.saveFailed"));
   }
 }
 async function changeAutostart(value: boolean) {
@@ -136,7 +152,11 @@ async function changeAutostart(value: boolean) {
   launchBusy.value = true;
   try {
     launch.value = await api.setAutostart(value);
-    message.success(value ? t('ui.preferences.autostartOn') : t('ui.preferences.autostartOff'));
+    message.success(
+      value
+        ? t("ui.preferences.autostartOn")
+        : t("ui.preferences.autostartOff"),
+    );
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -160,7 +180,11 @@ async function saveHotkey(action: HotkeyAction, accelerator: string | null) {
   try {
     hotkeys.value = await api.setHotkey(action, accelerator);
     recording.value = null;
-    message.success(accelerator ? t('ui.preferences.shortcutSaved') : t('ui.preferences.shortcutCleared'));
+    message.success(
+      accelerator
+        ? t("ui.preferences.shortcutSaved")
+        : t("ui.preferences.shortcutCleared"),
+    );
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -181,7 +205,7 @@ function onHotkeyKeydown(event: KeyboardEvent) {
   const accelerator = acceleratorFromEvent(event);
   if (!accelerator) return;
   if (!hasStrongModifier(accelerator)) {
-    message.warning(t('ui.preferences.modifierRequired'));
+    message.warning(t("ui.preferences.modifierRequired"));
     return;
   }
   void saveHotkey(action, accelerator);
@@ -194,7 +218,7 @@ async function changeMode(mode: TunnelMode) {
   loading.value = true;
   try {
     await conn.setMode(mode);
-    message.success(t('ui.preferences.modeUpdated'));
+    message.success(t("ui.preferences.modeUpdated"));
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -216,15 +240,15 @@ async function changeGuard(value: boolean) {
 }
 async function enableNotifications() {
   if (!isDesktop) {
-    message.info(t('ui.preferences.desktopNotifications'));
+    message.info(t("ui.preferences.desktopNotifications"));
     return;
   }
   try {
     notifications.value = (await requestPermission()) === "granted";
     message.info(
       notifications.value
-        ? t('ui.preferences.notificationsEnabled')
-        : t('ui.preferences.notificationsOff'),
+        ? t("ui.preferences.notificationsEnabled")
+        : t("ui.preferences.notificationsOff"),
     );
   } catch (e) {
     message.error(formatError(e, t));
@@ -237,7 +261,11 @@ async function serviceAction(remove = false) {
     if (remove) await api.helperUninstall();
     else await api.helperInstall();
     await load();
-    message.success(remove ? t('ui.preferences.helperRemoved') : t('ui.preferences.helperReady'));
+    message.success(
+      remove
+        ? t("ui.preferences.helperRemoved")
+        : t("ui.preferences.helperReady"),
+    );
   } catch (e) {
     message.error(formatError(e, t));
   } finally {
@@ -261,61 +289,131 @@ async function update() {
     updateBusy.value = false;
   }
 }
+const sectionIndex = computed(() => [
+  { id: "appearance", key: "appearanceStartup", icon: "sun" },
+  { id: "network", key: "network", icon: "shield" },
+  { id: "updates", key: "subscriptionUpdates", icon: "refresh" },
+  ...(hotkeys.value.length
+    ? [{ id: "shortcuts", key: "hotkeys", icon: "lightning" }]
+    : []),
+  { id: "about", key: "about", icon: "info" },
+]);
+
+const activeSection = ref("appearance");
+function jumpToSection(id: string) {
+  const section = document.getElementById("preferences-" + id);
+  if (section) {
+    activeSection.value = id;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }
+}
+
 onMounted(() => {
   window.addEventListener("keydown", onHotkeyKeydown, true);
   void load();
+  watch(
+    sectionIndex,
+    (index, _, cleanup) => {
+      const sections = index.flatMap(({ id }) => {
+        const element = document.getElementById("preferences-" + id);
+        return element ? [{ id, element }] : [];
+      });
+      const observer = new IntersectionObserver(
+        () => {
+          const edge = window.innerHeight * 0.22;
+          const visible = sections.filter(
+            ({ element }) => element.getBoundingClientRect().top <= edge,
+          );
+          const atEnd =
+            window.scrollY + window.innerHeight >=
+            document.documentElement.scrollHeight - 2;
+          activeSection.value =
+            (atEnd ? sections.at(-1) : visible.at(-1))?.id ?? "appearance";
+        },
+        { rootMargin: "0px 0px -78% 0px" },
+      );
+      for (const { element } of sections) observer.observe(element);
+      cleanup(() => observer.disconnect());
+    },
+    { immediate: true, flush: "post" },
+  );
 });
-onUnmounted(() =>
-  window.removeEventListener("keydown", onHotkeyKeydown, true),
-);
+onUnmounted(() => window.removeEventListener("keydown", onHotkeyKeydown, true));
 </script>
 <template>
-  <div>
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('ui.preferences.settings') }}</h1>
-        <p>{{ $t('ui.preferences.settingsDescription') }}</p>
-      </div>
-      <button class="button" :disabled="loading" @click="load">
-        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />{{ $t('ui.preferences.refreshStatus') }}
+  <div class="preferences-page">
+    <header class="page-heading prefs-heading">
+      <h1>{{ $t("ui.preferences.settings") }}</h1>
+      <button class="button small" :disabled="loading" @click="load">
+        <AppIcon name="refresh" :size="15" :class="{ spin: loading }" />{{
+          $t("ui.preferences.refreshStatus")
+        }}
       </button>
-    </div>
-    <div v-if="error" class="error-note">{{ error }}</div>
-    <div class="settings-grid">
+    </header>
+    <div v-if="error" class="error-note" role="alert">{{ error }}</div>
+    <div class="settings-layout">
+      <nav class="section-index" :aria-label="$t('ui.preferences.settings')">
+        <button
+          v-for="item in sectionIndex"
+          :key="item.id"
+          type="button"
+          :aria-controls="'preferences-' + item.id"
+          :aria-current="activeSection === item.id ? 'location' : undefined"
+          @click="jumpToSection(item.id)"
+        >
+          <AppIcon :name="item.icon" :size="16" />
+          <span>{{ $t("ui.preferences." + item.key) }}</span>
+        </button>
+      </nav>
       <div class="settings-main">
-        <section class="panel">
-          <h2 class="settings-title">
-            <AppIcon name="sun" :size="18" />{{ $t('ui.preferences.appearanceStartup') }}
+        <section
+          id="preferences-appearance"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-appearance-title"
+        >
+          <h2 class="settings-title" id="prefs-appearance-title">
+            {{ $t("ui.preferences.appearanceStartup") }}
           </h2>
           <div class="setting-row">
-            <strong>{{ $t('ui.preferences.language') }}</strong>
+            <strong>{{ $t("ui.preferences.language") }}</strong>
             <LocaleSelect />
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.theme') }}</strong>
-              <p>{{ $t('ui.preferences.themeDescription') }}</p>
+              <strong>{{ $t("ui.preferences.theme") }}</strong>
             </div>
-            <div class="segmented">
+            <div
+              class="segmented"
+              role="group"
+              :aria-label="$t('ui.preferences.theme')"
+            >
               <button
                 :class="{ active: !theme.dark }"
+                :aria-pressed="!theme.dark"
                 @click="theme.dark = false"
               >
-                <AppIcon name="sun" :size="14" />{{ $t('ui.preferences.light') }}</button
+                <AppIcon name="sun" :size="14" />{{
+                  $t("ui.preferences.light")
+                }}</button
               ><button
                 :class="{ active: theme.dark }"
+                :aria-pressed="theme.dark"
                 @click="theme.dark = true"
               >
-                <AppIcon name="moon" :size="14" />{{ $t('ui.preferences.dark') }}
+                <AppIcon name="moon" :size="14" />{{
+                  $t("ui.preferences.dark")
+                }}
               </button>
             </div>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.autoConnect') }}</strong>
-              <p>{{ $t('ui.preferences.autoConnectHelp') }}</p>
+              <strong>{{ $t("ui.preferences.autoConnect") }}</strong>
+              <p>{{ $t("ui.preferences.autoConnectHelp") }}</p>
             </div>
-            <NSwitch
+            <UiSwitch
               :value="autoConnect"
               :aria-label="$t('ui.preferences.autoConnect')"
               @update:value="saveAuto"
@@ -323,16 +421,16 @@ onUnmounted(() =>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.launchAtLogin') }}</strong>
+              <strong>{{ $t("ui.preferences.launchAtLogin") }}</strong>
               <p>
                 {{
                   launch && !launch.supported
-                    ? $t('ui.preferences.launchUnsupported')
-                    : $t('ui.preferences.launchHelp')
+                    ? $t("ui.preferences.launchUnsupported")
+                    : $t("ui.preferences.launchHelp")
                 }}
               </p>
             </div>
-            <NSwitch
+            <UiSwitch
               :value="!!launch?.autostart"
               :disabled="launchBusy || !launch?.supported"
               :aria-disabled="launchBusy || !launch?.supported"
@@ -342,10 +440,10 @@ onUnmounted(() =>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.silentStart') }}</strong>
-              <p>{{ $t('ui.preferences.silentStartHelp') }}</p>
+              <strong>{{ $t("ui.preferences.silentStart") }}</strong>
+              <p>{{ $t("ui.preferences.silentStartHelp") }}</p>
             </div>
-            <NSwitch
+            <UiSwitch
               :value="!!launch?.silent_start"
               :disabled="launchBusy || !launch?.autostart"
               :aria-disabled="launchBusy || !launch?.autostart"
@@ -355,28 +453,37 @@ onUnmounted(() =>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.supportNotifications') }}</strong>
-              <p>{{ $t('ui.preferences.supportNotificationsHelp') }}</p>
+              <strong>{{ $t("ui.preferences.supportNotifications") }}</strong>
+              <p>{{ $t("ui.preferences.supportNotificationsHelp") }}</p>
             </div>
             <span v-if="notifications" class="badge enabled"
-              ><AppIcon name="check" :size="12" />{{ $t('ui.preferences.allowed') }}</span
+              ><AppIcon name="check" :size="12" />{{
+                $t("ui.preferences.allowed")
+              }}</span
             ><button v-else class="button small" @click="enableNotifications">
-              {{ $t('ui.preferences.enableNotifications') }}
+              {{ $t("ui.preferences.enableNotifications") }}
             </button>
           </div>
         </section>
-        <section class="panel">
-          <h2 class="settings-title">
-            <AppIcon name="shield" :size="18" />{{ $t('ui.preferences.network') }}
+        <section
+          id="preferences-network"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-network-title"
+        >
+          <h2 class="settings-title" id="prefs-network-title">
+            {{ $t("ui.preferences.network") }}
           </h2>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.connectionMode') }}</strong>
+              <strong>{{ $t("ui.preferences.connectionMode") }}</strong>
               <p>
                 {{
-                  health?.tun_supported
-                    ? $t('ui.preferences.tunHelp')
-                    : $t('ui.preferences.checkingTun')
+                  !health
+                    ? $t("ui.preferences.checkingTun")
+                    : health.tun_supported
+                      ? $t("ui.preferences.tunHelp")
+                      : localLabel("unavailableTun")
                 }}
               </p>
             </div>
@@ -391,16 +498,24 @@ onUnmounted(() =>
                 )
               "
             >
-              <option value="system_proxy">{{ $t('ui.preferences.systemProxy') }}</option>
-              <option v-if="health?.tun_supported" value="tun">{{ $t('ui.preferences.tun') }}</option>
+              <option value="system_proxy">
+                {{ $t("ui.preferences.systemProxy") }}
+              </option>
+              <option
+                v-if="health?.tun_supported || conn.mode === 'tun'"
+                :disabled="!health?.tun_supported"
+                value="tun"
+              >
+                {{ $t("ui.preferences.tun") }}
+              </option>
             </select>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.proxyGuard') }}</strong>
-              <p>{{ $t('ui.preferences.proxyGuardHelp') }}</p>
+              <strong>{{ $t("ui.preferences.proxyGuard") }}</strong>
+              <p>{{ $t("ui.preferences.proxyGuardHelp") }}</p>
             </div>
-            <NSwitch
+            <UiSwitch
               :value="guard"
               :disabled="loading"
               :aria-label="$t('ui.preferences.proxyGuard')"
@@ -410,16 +525,16 @@ onUnmounted(() =>
           <div v-if="helper?.supported" class="setting-row helper-row">
             <div>
               <strong
-                >{{ $t('ui.preferences.tunService') }}
+                >{{ $t("ui.preferences.tunService") }}
                 <span class="inline-status" :class="{ ok: helper.reachable }">{{
                   helper.reachable
-                    ? $t('ui.preferences.serviceRunning')
+                    ? $t("ui.preferences.serviceRunning")
                     : helper.installed
-                      ? $t('ui.preferences.repairNeeded')
-                      : $t('ui.preferences.notInstalled')
+                      ? $t("ui.preferences.repairNeeded")
+                      : $t("ui.preferences.notInstalled")
                 }}</span></strong
               >
-              <p>{{ $t('ui.preferences.adminRequired') }}</p>
+              <p>{{ $t("ui.preferences.adminRequired") }}</p>
             </div>
             <div class="helper-actions">
               <button
@@ -429,36 +544,39 @@ onUnmounted(() =>
               >
                 {{
                   serviceBusy
-                    ? $t('ui.account.processing')
+                    ? $t("ui.account.processing")
                     : helper.installed
-                      ? $t('ui.preferences.repairService')
-                      : $t('ui.preferences.installService')
+                      ? $t("ui.preferences.repairService")
+                      : $t("ui.preferences.installService")
                 }}</button
               ><button
                 v-if="helper.installed"
                 class="text-button"
-                :disabled="serviceBusy || conn.isConnected"
+                :disabled="serviceBusy || conn.isBusy || conn.isConnected"
                 @click="serviceAction(true)"
               >
-                {{ $t('ui.preferences.uninstall') }}
+                {{ $t("ui.preferences.uninstall") }}
               </button>
             </div>
           </div>
-          <div class="info-note">
-            {{ $t('ui.preferences.modeWarning') }}
+          <div v-if="conn.isConnected" class="info-note">
+            {{ $t("ui.preferences.modeWarning") }}
           </div>
+          <NetworkSettingsPanel />
         </section>
-        <NetworkSettingsPanel />
-        <section class="panel">
-          <h2 class="settings-title">
-            <AppIcon name="refresh" :size="18" />{{ $t('ui.preferences.subscriptionUpdates') }}
+        <section
+          id="preferences-updates"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-updates-title"
+        >
+          <h2 class="settings-title" id="prefs-updates-title">
+            {{ $t("ui.preferences.subscriptionUpdates") }}
           </h2>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.refreshInterval') }}</strong>
-              <p>
-                {{ $t('ui.preferences.refreshHelp') }}{{ lastRefresh }}
-              </p>
+              <strong>{{ $t("ui.preferences.refreshInterval") }}</strong>
+              <p>{{ $t("ui.preferences.refreshHelp") }}{{ lastRefresh }}</p>
             </div>
             <select
               :value="background.subscriptionRefreshMinutes"
@@ -481,19 +599,25 @@ onUnmounted(() =>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.autoUpdateCheck') }}</strong>
-              <p>{{ $t('ui.preferences.autoUpdateHelp') }}</p>
+              <strong>{{ $t("ui.preferences.autoUpdateCheck") }}</strong>
+              <p>{{ $t("ui.preferences.autoUpdateHelp") }}</p>
             </div>
-            <NSwitch
+            <UiSwitch
               :value="background.autoCheckUpdate"
               :aria-label="$t('ui.preferences.autoUpdateCheck')"
               @update:value="background.setAutoCheckUpdate"
             />
           </div>
         </section>
-        <section v-if="hotkeys.length" class="panel">
-          <h2 class="settings-title">
-            <AppIcon name="lightning" :size="18" />{{ $t('ui.preferences.hotkeys') }}
+        <section
+          v-if="hotkeys.length"
+          id="preferences-shortcuts"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-shortcuts-title"
+        >
+          <h2 class="settings-title" id="prefs-shortcuts-title">
+            {{ $t("ui.preferences.hotkeys") }}
           </h2>
           <div v-for="row in hotkeyRows" :key="row.action" class="setting-row">
             <div>
@@ -503,7 +627,7 @@ onUnmounted(() =>
                   v-if="row.inactive"
                   class="inline-status"
                   :title="$t('ui.preferences.shortcutUnavailable')"
-                  >{{ $t('ui.preferences.inactive') }}</span
+                  >{{ $t("ui.preferences.inactive") }}</span
                 ></strong
               >
               <p>{{ row.description }}</p>
@@ -517,326 +641,376 @@ onUnmounted(() =>
                 @click="recording = row.action"
                 @blur="stopRecording(row.action)"
               >
-                {{ recording === row.action ? $t('ui.preferences.pressKeys') : row.label }}</button
+                {{
+                  recording === row.action
+                    ? $t("ui.preferences.pressKeys")
+                    : row.label
+                }}</button
               ><button
                 v-if="row.bound"
                 class="text-button"
                 :disabled="hotkeyBusy"
-                :aria-label="$t('ui.preferences.clearPrefix') + row.title + $t('ui.preferences.shortcutSuffix')"
+                :aria-label="
+                  $t('ui.preferences.clearPrefix') +
+                  row.title +
+                  $t('ui.preferences.shortcutSuffix')
+                "
                 @click="saveHotkey(row.action, null)"
               >
-                {{ $t('ui.preferences.clearBinding') }}
+                {{ $t("ui.preferences.clearBinding") }}
               </button>
             </div>
           </div>
           <div class="info-note">
-            {{ $t('ui.preferences.hotkeyHelp') }}
+            {{ $t("ui.preferences.hotkeyHelp") }}
           </div>
         </section>
-        <section class="panel">
-          <h2 class="settings-title">
-            <AppIcon name="info" :size="18" />{{ $t('ui.preferences.about') }}
+        <section
+          id="preferences-about"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-about-title"
+        >
+          <h2 class="settings-title" id="prefs-about-title">
+            {{ $t("ui.preferences.about") }}
           </h2>
           <div class="setting-row">
             <div>
               <strong>Sufe {{ appVersion || "—" }}</strong>
-              <p>{{ $t('ui.preferences.clientDescription') }}</p>
             </div>
             <button class="button small" :disabled="updateBusy" @click="update">
-              {{ updateBusy ? $t('ui.preferences.checking') : $t('ui.preferences.checkUpdates') }}
+              {{
+                updateBusy
+                  ? $t("ui.preferences.checking")
+                  : $t("ui.preferences.checkUpdates")
+              }}
             </button>
           </div>
           <div class="setting-row">
             <div>
-              <strong>{{ $t('ui.preferences.kernel') }}</strong>
+              <strong>{{ $t("ui.preferences.kernel") }}</strong>
               <p class="kernel-version">
-                {{ features.config?.transport_mode === 'preview' ? $t('ui.preferences.previewKernel') : kernelVersion || $t('ui.preferences.versionUnknown') }}
+                {{
+                  features.config?.transport_mode === "preview"
+                    ? $t("ui.preferences.previewKernel")
+                    : kernelVersion || $t("ui.preferences.versionUnknown")
+                }}
               </p>
             </div>
             <span class="badge" :class="{ enabled: health?.mihomo_present }">{{
-              health?.mihomo_present ? $t('ui.preferences.kernelReady') : $t('ui.preferences.unchecked')
+              health?.mihomo_present
+                ? $t("ui.preferences.kernelReady")
+                : $t("ui.preferences.unchecked")
             }}</span>
+          </div>
+          <dl class="client-metadata">
+            <div class="diagnostic-row">
+              <dt>{{ $t("ui.preferences.channel") }}</dt>
+              <dd>
+                {{
+                  features.config?.transport_mode === "stealth"
+                    ? $t("ui.preferences.stealth")
+                    : features.config?.transport_mode === "preview"
+                      ? $t("ui.preferences.preview")
+                      : "HTTPS"
+                }}
+              </dd>
+            </div>
+            <div class="diagnostic-row">
+              <dt>{{ $t("ui.preferences.configSource") }}</dt>
+              <dd>
+                {{
+                  features.config?.transport_mode === "preview"
+                    ? $t("ui.preferences.preview")
+                    : features.config?.config_source === "built_in"
+                      ? $t("ui.preferences.builtIn")
+                      : features.config?.config_source === "unavailable"
+                        ? $t("ui.preferences.notReady")
+                        : features.config?.config_source ||
+                          $t("ui.preferences.builtIn")
+                }}
+              </dd>
+            </div>
+          </dl>
+          <div class="support-links">
+            <RouterLink to="/logs" class="text-button"
+              ><AppIcon name="terminal" :size="15" />{{
+                $t("ui.preferences.viewLogs")
+              }}</RouterLink
+            >
+            <RouterLink
+              :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
+              class="text-button"
+            >
+              <AppIcon name="headphones" :size="15" />{{
+                $t("ui.preferences.contactSupport")
+              }}
+            </RouterLink>
           </div>
         </section>
       </div>
-      <aside>
-        <section class="panel security-card">
-          <span class="security-icon"
-            ><AppIcon name="shield" :size="31"
-          /></span>
-          <h2>{{ $t('ui.preferences.clientDetails') }}</h2>
-          <p>
-            {{ $t('ui.preferences.clientDetailsHelp') }}
-          </p>
-          <div class="diagnostic-row">
-            <span>{{ $t('ui.preferences.channel') }}</span
-            ><strong>{{
-              features.config?.transport_mode === "stealth"
-                ? $t('ui.preferences.stealth')
-                : features.config?.transport_mode === "preview"
-                  ? $t('ui.preferences.preview')
-                  : "HTTPS"
-            }}</strong>
-          </div>
-          <div class="diagnostic-row">
-            <span>{{ $t('ui.preferences.configSource') }}</span
-            ><strong>{{
-              features.config?.transport_mode === "preview"
-                ? $t('ui.preferences.preview')
-                : features.config?.config_source === "built_in"
-                ? $t('ui.preferences.builtIn')
-                : features.config?.config_source === "unavailable"
-                  ? $t('ui.preferences.notReady')
-                  : features.config?.config_source || $t('ui.preferences.builtIn')
-            }}</strong>
-          </div>
-          <RouterLink to="/logs" class="text-button"
-            >{{ $t('ui.preferences.viewLogs') }}<AppIcon name="arrow" :size="14"
-          /></RouterLink>
-        </section>
-        <section class="help-card">
-          <AppIcon name="headphones" :size="22" />
-          <h3>{{ $t('ui.preferences.helpTitle') }}</h3>
-          <p>{{ $t('ui.preferences.helpDescription') }}</p>
-          <RouterLink
-            :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
-            class="text-button"
-            >{{ $t('ui.preferences.contactSupport') }}<AppIcon name="arrow" :size="14"
-          /></RouterLink>
-        </section>
-      </aside>
     </div>
   </div>
 </template>
 <style scoped>
-.settings-grid {
+.preferences-page {
+  min-width: 0;
+}
+.prefs-heading {
+  align-items: center;
+  padding-bottom: 18px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+}
+.prefs-heading h1 {
+  margin: 0;
+}
+.settings-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 270px;
-  gap: 22px;
+  grid-template-columns: minmax(146px, 175px) minmax(0, 1fr);
+  align-items: start;
+}
+.section-index {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding: 20px 13px 16px 0;
+}
+.section-index button {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 9px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.section-index svg {
+  flex: 0 0 auto;
+}
+.section-index button[aria-current="location"] {
+  background: var(--accent-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+.section-index button:hover,
+.section-index button:focus-visible {
+  background: var(--surface-soft);
+  color: var(--primary);
 }
 .settings-main {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  min-width: 0;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: clamp(20px, 3vw, 46px);
+}
+.settings-section {
+  scroll-margin-block-start: 18px;
+  padding: 24px 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-section:last-child {
+  border-bottom: 0;
+}
+.settings-section:focus {
+  outline: none;
+}
+.settings-section:focus-visible .settings-title {
+  text-decoration: underline var(--primary);
+  text-underline-offset: 5px;
 }
 .settings-title {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  margin-bottom: 14px;
-  font-size: 15px;
-}
-.settings-title svg {
-  color: #aa9dc6;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--text);
+  margin: 0 0 8px;
+  letter-spacing: -0.02em;
 }
 .setting-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 20px 0;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border);
 }
-.setting-row:last-child {
-  border: 0;
-  padding-bottom: 0;
+.setting-row:last-child,
+.setting-row:has(+ .info-note) {
+  border-bottom: 0;
+}
+.setting-row > div:first-child {
+  min-width: 0;
 }
 .setting-row strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.setting-row p,
+.info-note {
+  color: var(--muted);
   font-size: 12px;
-  font-weight: 550;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .setting-row p {
-  font-size: 10px;
-  color: var(--muted);
-  margin: 5px 0 0;
-  line-height: 1.8;
+  margin: 3px 0 0;
+  max-width: 53ch;
 }
-.segmented {
-  display: flex;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-soft);
+.setting-row > button,
+.setting-row > :deep([role="switch"]) {
   flex-shrink: 0;
 }
-.segmented button {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  padding: 6px 10px;
-  background: none;
-  border: 0;
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 10px;
+  background: var(--surface-soft);
+}
+.segmented button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
   color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
 }
-.segmented button.active {
+.segmented .active {
+  color: var(--text);
   background: var(--surface);
-  color: var(--primary);
-  box-shadow: 0 2px 5px #28284208;
+  border-color: var(--border);
 }
-.mode-select {
-  font-size: 11px;
-  max-width: 115px;
-  padding: 8px 10px;
+.mode-select,
+.setting-row :deep(.locale-select) {
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 13px;
+  border-radius: 5px;
+}
+.helper-actions,
+.support-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.hotkey-button,
+.kernel-version {
+  font-family: ui-monospace, "SFMono-Regular", monospace;
 }
 .hotkey-button {
-  min-width: 118px;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
+  border-bottom-width: 2px;
 }
 .hotkey-button.recording {
   border-color: var(--primary);
   color: var(--primary);
 }
-.button.small {
-  font-size: 10px;
-  padding: 7px 12px;
-}
-.badge.enabled {
-  color: var(--green);
-  background: var(--green-soft);
+.badge,
+.inline-status {
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .inline-status {
-  color: #c7a05a;
-  font-size: 9px;
-  font-weight: 400;
-  margin-left: 8px;
+  margin-inline-start: 5px;
 }
+.badge.enabled,
 .inline-status.ok {
   color: var(--green);
 }
-.helper-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.helper-actions .text-button {
-  font-size: 10px;
-}
 .info-note {
-  font-size: 10px;
-  margin-top: 18px;
+  margin: 8px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border);
 }
-.kernel-version {
-  max-width: 280px;
-  overflow-wrap: anywhere;
-}
-.security-card {
-  padding: 26px 22px;
-}
-.security-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 61px;
-  height: 61px;
-  background: var(--lavender);
-  color: var(--primary);
-  border-radius: 18px;
-  margin-bottom: 22px;
-}
-.security-card h2 {
-  font-size: 15px;
-  margin-bottom: 12px;
-}
-.security-card > p {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 2;
-  margin-bottom: 24px;
+.client-metadata {
+  margin: 0;
 }
 .diagnostic-row {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
-  padding: 10px 0;
+  gap: 14px;
+  padding: 9px 0;
   border-bottom: 1px solid var(--border);
-  gap: 10px;
+  font-size: 12px;
 }
-.diagnostic-row span {
+.diagnostic-row dt {
   color: var(--muted);
-  flex-shrink: 0;
 }
-.diagnostic-row strong {
-  font-weight: 400;
-  text-align: right;
+.diagnostic-row dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.security-card > .text-button {
-  margin-top: 22px;
-  font-size: 11px;
+.support-links {
+  padding-top: 14px;
+  gap: 14px;
 }
-.help-card {
-  padding: 27px 22px;
+.support-links .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
-.help-card > svg {
-  color: #a79cb9;
-}
-.help-card h3 {
-  margin: 12px 0 7px;
-  font-size: 13px;
-}
-.help-card p {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.9;
-}
-.help-card .text-button {
-  font-size: 11px;
-}
-.error-note {
-  margin-bottom: 20px;
-}
-@media (max-width: 1120px) {
-  .settings-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 980px) {
+  .settings-layout {
+    display: block;
   }
-  .settings-grid > aside {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
+  .section-index {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    padding: 9px 0;
+    gap: 2px 8px;
+    border-bottom: 1px solid var(--border);
   }
-  .security-card {
-    padding: 22px;
+  .section-index button {
+    padding: 6px 4px;
+    font-size: 12px;
   }
-  .setting-row p {
-    font-size: 11px;
+  .section-index svg {
+    display: none;
+  }
+  .settings-main {
+    border: 0;
+    padding: 0;
   }
 }
-@media (max-width: 560px) {
-  .setting-row {
-    gap: 13px;
+@media (max-width: 520px) {
+  .settings-section {
     padding: 18px 0;
   }
-  .setting-row > div:first-child {
-    min-width: 0;
-  }
-  .setting-row p {
-    font-size: 10px;
-    max-width: 195px;
-  }
-  .setting-row strong {
-    font-size: 11px;
-  }
-  .settings-grid > aside {
-    grid-template-columns: 1fr;
-  }
-  .helper-row {
+  .setting-row {
+    align-items: flex-start;
     flex-wrap: wrap;
   }
-  .segmented button {
-    padding: 6px 8px;
+  .setting-row > div:first-child {
+    flex: 1 1 125px;
   }
-  .inline-status {
-    display: block;
-    margin: 4px 0 0;
+  .setting-row > .helper-actions {
+    justify-content: flex-end;
   }
-  .info-note {
-    line-height: 1.9;
+  .setting-row :deep([role="switch"]) {
+    margin-top: 1px;
   }
   .mode-select {
-    max-width: 104px;
+    max-width: 52%;
+  }
+  .hotkey-button {
+    white-space: normal;
   }
 }
 </style>

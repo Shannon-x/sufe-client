@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner';
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { NButton, NEmpty, NPopconfirm, NSkeleton, useMessage } from "naive-ui";
+import { NButton, NEmpty, NPopconfirm, NSkeleton } from "naive-ui";
 import { api } from "@/api";
 import type { Order } from "@/types";
 import { formatError } from "@/utils/error";
@@ -12,7 +13,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import { useAuthStore } from "@/stores/auth";
 const { t, locale } = useI18n();
 const router = useRouter();
-const toast = useMessage();
+
 const auth = useAuthStore();
 const orders = ref<Order[]>([]);
 const loading = ref(true);
@@ -114,63 +115,43 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="orders-page">
-    <div class="orders-intro">
+    <div class="page-heading">
       <div>
         <h1>{{ $t('ui.orders.orderHistory') }}</h1>
         <p>{{ $t('ui.orders.orderDescription') }}</p>
       </div>
-      <NButton type="primary" round @click="router.push({ name: 'plans' })"
+      <NButton type="primary" @click="router.push({ name: 'plans' })"
         >{{ $t('ui.orders.shopPlans') }} <span style="margin-left: 14px">→</span></NButton
       >
     </div>
-    <div class="order-stats">
-      <div>
-        <span class="stat-icon lavender"
-          ><AppIcon name="bag" :size="20"
-        /></span>
-        <section>
-          <small>{{ $t('ui.orders.allOrders') }}</small><strong>{{ orders.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
-        </section>
-      </div>
-      <div>
-        <span class="stat-icon peach"><AppIcon name="card" :size="20" /></span>
-        <section>
-          <small>{{ $t('ui.orders.outstanding') }}</small><strong>{{ pending.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
-        </section>
-      </div>
-      <div>
-        <span class="stat-icon mint"><AppIcon name="check" :size="20" /></span>
-        <section>
-          <small>{{ $t('ui.orders.settled') }}</small
-          ><strong>{{ completed.length }}<em>{{ $t('ui.orders.ordersUnit') }}</em></strong>
-        </section>
-      </div>
-    </div>
     <div class="orders-card">
       <div class="orders-toolbar">
-        <div class="tabs">
+        <div class="tabs" role="group" :aria-label="t('ui.orders.orderHistory')">
           <button
             type="button"
+            :aria-pressed="filter === 'all'"
             :class="{ active: filter === 'all' }"
             @click="filter = 'all'"
           >
-            {{ $t('ui.orders.allOrders') }}</button
+            {{ $t('ui.orders.allOrders') }} <span>{{ orders.length }}</span></button
           ><button
             type="button"
+            :aria-pressed="filter === 'pending'"
             :class="{ active: filter === 'pending' }"
             @click="filter = 'pending'"
           >
             {{ $t('ui.orders.unpaid') }}
-            <span v-if="pending.length">{{ pending.length }}</span></button
+            <span>{{ pending.length }}</span></button
           ><button
             type="button"
+            :aria-pressed="filter === 'complete'"
             :class="{ active: filter === 'complete' }"
             @click="filter = 'complete'"
           >
-            {{ $t('ui.orders.complete') }}
+            {{ $t('ui.orders.complete') }} <span>{{ completed.length }}</span>
           </button>
         </div>
-        <NButton text :loading="loading" @click="load"
+        <NButton text :aria-label="t('orders.refresh')" :loading="loading" @click="load"
           ><AppIcon name="refresh" :size="15"
         /></NButton>
       </div>
@@ -185,7 +166,7 @@ onBeforeUnmount(() => {
         >
       </div>
       <div v-else-if="!shown.length" class="empty">
-        <div class="empty-bag"><AppIcon name="bag" :size="31" /></div>
+        <AppIcon class="empty-bag" name="bag" :size="28" />
         <h3>
           {{ filter === "pending" ? $t('ui.orders.noUnpaid') : $t('ui.orders.noOrders') }}
         </h3>
@@ -228,7 +209,7 @@ onBeforeUnmount(() => {
               >{{ $t('ui.orders.balanceDeduction') }}{{ money(order.balance_amount) }}</small
             >
           </div>
-          <div>
+          <div class="order-status">
             <span class="status" :class="'status-' + order.status"
               ><i />{{ statuses[order.status] || $t('ui.orders.unknownStatus') }}</span
             >
@@ -285,81 +266,11 @@ onBeforeUnmount(() => {
 .orders-page {
   color: var(--text);
 }
-.orders-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 5px 0 28px;
-}
-.orders-intro h1 {
-  font-size: 27px;
-  letter-spacing: -0.6px;
-  font-weight: 650;
-  margin: 11px 0 10px;
-}
-.orders-intro p {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0;
-}
-.order-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 19px;
-  margin-bottom: 24px;
-}
-.order-stats > div {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 21px 25px;
-  border-radius: 20px;
-}
-.stat-icon {
-  height: 44px;
-  width: 44px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-.lavender {
-  background: var(--lavender);
-  color: var(--primary);
-}
-.peach {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-.mint {
-  background: var(--green-soft);
-  color: var(--green);
-}
-.order-stats small {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-  margin-bottom: 5px;
-}
-.order-stats strong {
-  font-size: 23px;
-  line-height: 1.2;
-  font-weight: 600;
-}
-.order-stats em {
-  font-size: 10px;
-  font-style: normal;
-  color: var(--muted);
-  font-weight: 400;
-  margin-left: 7px;
-}
+
 .orders-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: 12px;
   overflow: hidden;
 }
 .orders-toolbar {
@@ -375,7 +286,8 @@ onBeforeUnmount(() => {
 }
 .tabs {
   display: flex;
-  gap: 25px;
+  gap: clamp(8px, 2vw, 25px);
+  flex-wrap: wrap;
 }
 .tabs button {
   position: relative;
@@ -402,7 +314,7 @@ onBeforeUnmount(() => {
 }
 .tabs span {
   display: inline-block;
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
   font-size: 11px;
   padding: 0 5px;
@@ -418,7 +330,7 @@ onBeforeUnmount(() => {
   padding: 16px 27px;
 }
 .order-table-head {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   background: var(--surface-soft);
 }
@@ -439,7 +351,7 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
   flex-shrink: 0;
 }
@@ -452,7 +364,7 @@ onBeforeUnmount(() => {
   display: block;
 }
 .order-info strong small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 400;
   margin-left: 4px;
@@ -487,7 +399,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px;
   border-radius: 6px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .status i {
@@ -502,7 +414,7 @@ onBeforeUnmount(() => {
 }
 .status-1 {
   color: var(--primary);
-  background: var(--lavender);
+  background: var(--green-soft);
 }
 .status-3,
 .status-4 {
@@ -516,7 +428,7 @@ onBeforeUnmount(() => {
   gap: 9px;
 }
 .order-actions :deep(.n-button) {
-  font-size: 10px;
+  font-size: 12px;
   border-radius: 7px;
 }
 .order-actions :deep(.n-button--text-type) {
@@ -526,7 +438,7 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 .order-footnote {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
   display: flex;
   align-items: center;
@@ -539,14 +451,8 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .empty-bag {
-  width: 70px;
-  height: 70px;
-  border-radius: 23px;
-  background: var(--lavender);
-  display: grid;
-  place-items: center;
-  color: var(--primary);
-  margin: 0 auto 22px;
+  color: var(--muted);
+  margin-bottom: 12px;
 }
 .empty h3 {
   font-size: 17px;
@@ -568,7 +474,7 @@ onBeforeUnmount(() => {
   .order-table-head > span:nth-child(3) {
     display: none;
   }
-  .order-row > div:nth-child(3) {
+  .order-status {
     grid-column: 2;
     grid-row: auto;
   }
@@ -579,27 +485,25 @@ onBeforeUnmount(() => {
   .order-row .order-info {
     grid-row: 1 / span 2;
   }
-  .order-stats > div {
-    padding: 18px 16px;
-    gap: 10px;
-  }
-  .order-stats {
-    gap: 12px;
-  }
 }
 @media (max-width: 650px) {
-  .orders-intro h1 {
-    font-size: 23px;
+  .orders-toolbar { padding-inline: 14px; }
+  .order-table-head { display: none; }
+  .order-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 16px;
   }
-  .order-stats > div {
-    padding: 17px 11px;
+  .order-row .order-info { grid-row: 1 / span 2; }
+  .order-status, .order-amount { text-align: end; }
+  .order-row .order-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
   }
-  .stat-icon {
-    display: none;
-  }
-  .order-stats small {
-    font-size: 11px;
-  }
+  .order-row .order-actions:has(.dash) { display: none; }
   .order-icon {
     display: none;
   }

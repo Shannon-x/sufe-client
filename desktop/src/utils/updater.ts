@@ -1,12 +1,13 @@
 import { i18n } from "@/i18n";
-import type { DialogApi, MessageApi } from "naive-ui";
+import type { toast } from "vue-sonner";
+import type { DialogApi } from "naive-ui";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { isDesktop } from "@/platform";
 
 interface UpdatePrompt {
   dialog: DialogApi;
-  message: MessageApi;
+  message: Pick<typeof toast, "info" | "success" | "error">;
   describe: (error: unknown) => string;
   /// Called before installing so an update never replaces the app while a
   /// tunnel or system proxy is still active.

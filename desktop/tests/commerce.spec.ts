@@ -6,7 +6,7 @@ const baseUrl = process.env.SUFE_TEST_URL || "http://127.0.0.1:1420";
 // into the production desktop bundle and no live panel receives a write.
 async function scenario(
   page: Page,
-  kind: "preview" | "free" | "pending" | "coupon" | "support",
+  kind: "preview" | "free" | "pending" | "coupon" | "support" | "tickets",
 ) {
   await page.addInitScript(
     ({ kind }) => {
@@ -18,7 +18,11 @@ async function scenario(
         args: Record<string, unknown>,
       ) => {
         w.__commerceCalls.push({ command, args });
-        if (kind === "preview" || kind === "support") return { handled: false };
+        if (kind === "tickets" && (command === "fetch_tickets" || command === "fetch_ticket")) {
+          const ticket = { id: 4, subject: "Billing question", level: 1, status: 0, message: [] };
+          return { handled: true, value: command === "fetch_tickets" ? [ticket] : ticket };
+        }
+        if (kind === "preview" || kind === "support" || kind === "tickets") return { handled: false };
         const methods = [
           {
             id: 1,
@@ -284,4 +288,17 @@ test("catalog and support stay usable at a phone-sized viewport", async ({
     path: test.info().outputPath("support-mobile.png"),
     fullPage: true,
   });
+});
+
+
+test("ticket subjects open with the keyboard at a phone-sized viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 820 });
+  await scenario(page, "tickets");
+  await page.goto(baseUrl + "/?preview=1#/tickets");
+  const subject = page.getByRole("link", { name: "Billing question" });
+  await subject.focus();
+  await expect(subject).toBeFocused();
+  await subject.press("Enter");
+  await expect(page.getByRole("heading", { name: "Billing question" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/tickets\/4$/);
 });

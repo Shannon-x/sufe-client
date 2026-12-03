@@ -108,15 +108,14 @@ onUnmounted(() => {
 label { font-size: 13px; }
 select.field { width: auto; }
 .count { margin-inline-start: auto; color: var(--muted); }
-.log-scroll { margin-top: 16px; max-height: 60vh; overflow: auto; border-radius: 10px; background: var(--surface-soft); font: 12px/1.65 ui-monospace, monospace; }
+.log-scroll { margin-top: 16px; max-height: 60vh; overflow: auto; border-radius: 6px; background: var(--surface-soft); font: 12px/1.65 var(--mono); }
 .log-line { padding: 8px 12px; display: grid; grid-template-columns: auto 7ch minmax(0, 1fr); gap: 12px; }
 .log-line + .log-line { border-top: 1px solid var(--border); }
 .log-line time { color: var(--muted); }
 .log-line span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-line strong { text-transform: uppercase; color: var(--primary); }
 .log-line .error { color: var(--red); }
-.log-line .warning { color: #8b5900; }
-:global([data-theme="dark"]) .log-line .warning { color: #ffcb71; }
+.log-line .warning { color: var(--warning); }
 @media (max-width: 500px) {
   .log-line { grid-template-columns: auto 1fr; gap: 2px 12px; }
   .log-line span { grid-column: 1 / -1; }

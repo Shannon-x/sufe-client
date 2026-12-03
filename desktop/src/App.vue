@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { Toaster } from "vue-sonner";
 import { useI18n } from "vue-i18n";
-import { computed, onMounted, onUnmounted, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { isDesktop, listen } from "@/platform";
 import { api } from "@/api";
 import { notifyInBackground } from "@/utils/notify";
+import { useLiquidHighlight } from "@/utils/useLiquidHighlight";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import AppShell from "@/components/AppShell.vue";
 import AuthLayout from "@/components/AuthLayout.vue";
 import {
   darkTheme,
   NConfigProvider,
-  NMessageProvider,
   NDialogProvider,
   NLoadingBarProvider,
   NSpin,
@@ -31,6 +31,8 @@ import { useFeaturesStore } from "@/stores/features";
 import { isRouteEnabled } from "@/router";
 import type { OutboundMode, TraySnapshot, TunnelMode } from "@/types";
 
+const AppShell = defineAsyncComponent(() => import("@/components/AppShell.vue"));
+useLiquidHighlight();
 const { t, locale } = useI18n();
 const theme = useThemeStore();
 const auth = useAuthStore();
@@ -57,8 +59,29 @@ watch(() => [features.config, route.name], () => {
 
 const naiveTheme = computed(() => (theme.dark ? darkTheme : null));
 const themeOverrides = computed(() => ({
-  common: { primaryColor: theme.dark ? '#a295ff' : '#7564e8', primaryColorHover: '#9382ef', primaryColorPressed: '#6452d9', borderRadius: '10px', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif', bodyColor: theme.dark ? '#171823' : '#f6f7fb', cardColor: theme.dark ? '#20212f' : '#ffffff', textColorBase: theme.dark ? '#eeeef6' : '#26273d' },
-  Card: { borderRadius: '18px' }, Button: { borderRadiusMedium: '9px', heightMedium: '38px' }, Input: { heightLarge: '46px' }
+  common: {
+    primaryColor: theme.dark ? '#a0d8b3' : '#1f6046',
+    primaryColorHover: theme.dark ? '#b9e6c5' : '#164b36',
+    primaryColorPressed: theme.dark ? '#84c59b' : '#123c2b',
+    primaryColorSuppl: theme.dark ? '#a0d8b3' : '#1f6046',
+    textColorBase: theme.dark ? '#eef2e9' : '#1c2823',
+    bodyColor: theme.dark ? '#171e1b' : '#f6f6f1',
+    cardColor: theme.dark ? '#1d2722' : '#fffffc',
+    popoverColor: theme.dark ? '#25302a' : '#fffffc',
+    borderColor: theme.dark ? '#39473e' : '#d6dcd3',
+    borderRadius: '6px',
+    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  },
+  Card: { borderRadius: '8px' },
+  Button: {
+    borderRadiusMedium: '6px',
+    heightMedium: '36px',
+    textColorPrimary: theme.dark ? '#123522' : '#fff',
+    textColorHoverPrimary: theme.dark ? '#123522' : '#fff',
+    textColorPressedPrimary: theme.dark ? '#123522' : '#fff',
+    textColorFocusPrimary: theme.dark ? '#123522' : '#fff',
+  },
+  Input: { heightLarge: '42px' },
 }));
 
 // Tray menu → store/router. Keeping the action logic in the store (not the
@@ -184,14 +207,18 @@ onUnmounted(() => {
   <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides" :locale="locale === 'en-US' ? enUS : zhCN" :date-locale="locale === 'en-US' ? dateEnUS : dateZhCN">
     <NLoadingBarProvider>
       <NDialogProvider>
-        <NMessageProvider>
-          <NSpin :show="resolvingSession" :aria-busy="resolvingSession" class="bootstrap-veil">
-            <template v-if="!resolvingSession">
-              <AppShell v-if="route.meta.requiresAuth" />
-              <AuthLayout v-else><RouterView /></AuthLayout>
-            </template>
-          </NSpin>
-        </NMessageProvider>
+        <NSpin :show="resolvingSession" :aria-busy="resolvingSession" class="bootstrap-veil">
+          <template v-if="!resolvingSession">
+            <AppShell v-if="route.meta.requiresAuth" />
+            <AuthLayout v-else><RouterView /></AuthLayout>
+          </template>
+        </NSpin>
+        <Toaster
+          position="bottom-right"
+          :theme="theme.dark ? 'dark' : 'light'"
+          :offset="20"
+          :container-aria-label="locale === 'en-US' ? 'Notifications' : '通知'"
+        />
       </NDialogProvider>
     </NLoadingBarProvider>
   </NConfigProvider>

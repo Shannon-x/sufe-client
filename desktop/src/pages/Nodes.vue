@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { toast as message } from "vue-sonner";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import AppIcon from "@/components/AppIcon.vue";
 import { useNodesStore } from "@/stores/nodes";
@@ -17,8 +17,25 @@ import type { ProxyGroup } from "@/types";
 const nodes = useNodesStore(),
   conn = useConnectionStore(),
   prefs = useNodePreferences();
-const message = useMessage();
-const { t, locale } = useI18n();
+
+const { t, locale } = useI18n({ useScope: "global" });
+const { t: column } = useI18n({
+  useScope: "local",
+  messages: {
+    "zh-CN": {
+      name: "线路名称",
+      protocol: "协议",
+      latency: "延迟",
+      favorites: "收藏",
+    },
+    "en-US": {
+      name: "Node name",
+      protocol: "Protocol",
+      latency: "Latency",
+      favorites: "Favorite",
+    },
+  },
+});
 const label = (key: string, args: Record<string, string | number> = {}) =>
   t("nodeViews." + key, args);
 const tab = ref<"all" | "favorites" | "groups">("all");
@@ -204,65 +221,61 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <div class="page-heading">
-      <h1>{{ label("title") }}</h1>
-      <button
-        class="button"
-        :disabled="nodes.loading || testing"
-        @click="nodes.refresh"
-      >
-        <AppIcon name="refresh" :size="15" :class="{ spin: nodes.loading }" />{{
-          label("refresh")
-        }}
-      </button>
-    </div>
-    <div class="nodes-summary">
-      <div class="summary-emblem"><AppIcon name="globe" :size="28" /></div>
-      <div class="summary-body">
-        <strong
-          >{{ nodes.raw.length }} <small>{{ label("lines") }}</small></strong
-        >
-        <p>
-          {{ label("summary", { count: nodes.countries.length }) }}
-          <template v-if="selected">
-            · {{ label(conn.isConnected ? "selected" : "next") }}
-            {{ selected }}</template
-          >
+  <div class="nodes-page">
+    <header class="page-heading node-heading">
+      <div>
+        <h1>{{ label("title") }}</h1>
+        <p class="directory-meta">
+          <span>{{ nodes.raw.length }} {{ label("lines") }}</span>
+          <span aria-hidden="true">·</span>
+          <span>{{ label("summary", { count: nodes.countries.length }) }}</span>
         </p>
       </div>
-      <button
-        v-if="tab !== 'groups'"
-        class="button soft"
-        :disabled="testing || conn.isBusy || !filtered.length"
-        @click="testAll"
-      >
-        <AppIcon
-          :name="testing ? 'refresh' : 'signal'"
-          :size="16"
-          :class="{ spin: testing }"
-        />
-        <span aria-live="polite">{{
-          testing ? label("measuring", { done, total }) : label("measure")
-        }}</span>
-      </button>
-    </div>
-    <div class="node-toolbar">
+      <div class="node-actions">
+        <button
+          class="button"
+          :disabled="nodes.loading || testing"
+          @click="nodes.refresh"
+        >
+          <AppIcon
+            name="refresh"
+            :size="15"
+            :class="{ spin: nodes.loading }"
+          />{{ label("refresh") }}
+        </button>
+        <button
+          v-if="tab !== 'groups'"
+          class="button primary"
+          :disabled="testing || conn.isBusy || !filtered.length"
+          @click="testAll"
+        >
+          <AppIcon
+            :name="testing ? 'refresh' : 'activity'"
+            :size="16"
+            :class="{ spin: testing }"
+          />
+          <span aria-live="polite">{{
+            testing ? label("measuring", { done, total }) : label("measure")
+          }}</span>
+        </button>
+      </div>
+    </header>
+    <div class="directory-top">
       <div class="node-tabs">
         <button
           :class="{ active: tab === 'all' }"
           :aria-pressed="tab === 'all'"
           @click="tab = 'all'"
         >
-          {{ label("all") }} <span>{{ nodes.raw.length }}</span>
+          {{ label("all") }}
         </button>
         <button
           :class="{ active: tab === 'favorites' }"
           :aria-pressed="tab === 'favorites'"
           @click="tab = 'favorites'"
         >
-          <AppIcon name="star" :size="14" />{{ label("favorites") }}
-          <span>{{ favoritesCount }}</span>
+          <AppIcon name="star" :size="15" />{{ label("favorites") }}
+          <span v-if="favoritesCount">{{ favoritesCount }}</span>
         </button>
         <button
           :class="{ active: tab === 'groups' }"
@@ -272,19 +285,10 @@ onMounted(() => {
           {{ label("groups") }}
         </button>
       </div>
-      <div v-if="tab !== 'groups'" class="node-filters">
-        <label class="search-field"
-          ><AppIcon name="search" :size="16" /><input
-            v-model="search"
-            type="search"
-            :placeholder="label('search')"
-            :aria-label="label('search')"
-        /></label>
-        <select v-model="sort" class="field" :aria-label="label('sort')">
-          <option value="default">{{ label("defaultSort") }}</option>
-          <option value="latency">{{ label("latencySort") }}</option>
-          <option value="name">{{ label("nameSort") }}</option>
-        </select>
+      <div v-if="selected" class="selection-summary">
+        <i aria-hidden="true"></i
+        >{{ label(conn.isConnected ? "selected" : "next") }}
+        <strong>{{ selected }}</strong>
       </div>
     </div>
     <template v-if="tab === 'groups'">
@@ -307,17 +311,13 @@ onMounted(() => {
           {{ label("retry") }}
         </button>
       </div>
-      <div v-else class="group-grid">
-        <section
-          v-for="g in groups"
-          :key="g.name"
-          class="node-card policy-group"
-        >
+      <div v-else class="group-list">
+        <section v-for="g in groups" :key="g.name" class="policy-group">
           <header>
             <h2>{{ g.name }}</h2>
             <small>{{ groupType(g.type) }}</small>
           </header>
-          <p v-if="conn.isConnected">
+          <p v-if="conn.isConnected" class="active-member">
             {{ label("selected") }} ·
             <strong>{{ g.now || label("noSelection") }}</strong>
           </p>
@@ -347,23 +347,31 @@ onMounted(() => {
       </div>
     </template>
     <template v-else>
-      <div class="country-filters">
-        <button
-          :class="{ active: !country }"
-          :aria-pressed="!country"
-          @click="country = ''"
-        >
-          {{ label("regions") }}
-        </button>
-        <button
-          v-for="c in nodes.countries"
-          :key="c.country"
-          :class="{ active: country === c.country }"
-          :aria-pressed="country === c.country"
-          @click="country = c.country"
-        >
-          {{ region(c.flag) }}
-        </button>
+      <div class="node-filters">
+        <label class="search-field">
+          <AppIcon name="search" :size="16" />
+          <input
+            v-model="search"
+            type="search"
+            :placeholder="label('search')"
+            :aria-label="label('search')"
+          />
+        </label>
+        <select v-model="country" class="field" :aria-label="label('region')">
+          <option value="">{{ label("regions") }}</option>
+          <option
+            v-for="c in nodes.countries"
+            :key="c.country"
+            :value="c.country"
+          >
+            {{ region(c.flag) }}
+          </option>
+        </select>
+        <select v-model="sort" class="field" :aria-label="label('sort')">
+          <option value="default">{{ label("defaultSort") }}</option>
+          <option value="latency">{{ label("latencySort") }}</option>
+          <option value="name">{{ label("nameSort") }}</option>
+        </select>
       </div>
       <div v-if="nodes.lastError" class="error-note" role="alert">
         {{ nodes.lastError }}
@@ -402,65 +410,97 @@ onMounted(() => {
           >{{ label("plans") }}</RouterLink
         >
       </div>
-      <div class="node-grid">
-        <article
-          v-for="node in filtered"
-          :key="node.name"
-          class="node-card"
-          :class="{ selected: node.name === selected }"
-        >
-          <button
-            class="node-main"
-            :disabled="!!selecting || conn.isBusy"
-            :aria-pressed="node.name === selected"
-            :title="node.name"
-            @click="select(node.name)"
-          >
-            <span class="flag" aria-hidden="true">{{
-              node.geo?.flag || "◎"
-            }}</span>
-            <span class="node-text"
-              ><strong>{{ node.name }}</strong
-              ><small
-                >{{ node.geo ? region(node.geo.flag) : label("global") }}
-                <i>·</i> {{ node.kind.toUpperCase() }}</small
-              ></span
+
+      <div v-if="filtered.length" class="table-shell">
+        <table class="node-table" :aria-label="label('title')">
+          <thead>
+            <tr>
+              <th scope="col">{{ column("name") }}</th>
+              <th scope="col" class="region-col">{{ label("region") }}</th>
+              <th scope="col" class="protocol-col">{{ column("protocol") }}</th>
+              <th scope="col" class="latency-col">{{ column("latency") }}</th>
+              <th scope="col" class="favorite-col">
+                <span class="visually-hidden">{{ column("favorites") }}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="node in filtered"
+              :key="node.name"
+              class="node-card"
+              :class="{ selected: node.name === selected }"
             >
-            <span class="select-ring"
-              ><AppIcon v-if="node.name === selected" name="check" :size="12"
-            /></span>
-          </button>
-          <div class="node-card-bottom">
-            <span
-              v-if="prefs.latency[node.name] != null"
-              class="delay"
-              :class="{ slow: (prefs.latency[node.name] ?? 0) > 180 }"
-              ><AppIcon name="signal" :size="13" />{{
-                prefs.latency[node.name]
-              }}
-              ms</span
-            >
-            <span v-else class="untested">{{
-              label(node.name in prefs.latency ? "unreachable" : "untested")
-            }}</span>
-            <span v-if="node.name === selected" class="selected-tag">{{
-              label("selected")
-            }}</span>
-            <button
-              class="favorite"
-              :class="{ saved: prefs.favorites.includes(node.name) }"
-              :aria-pressed="prefs.favorites.includes(node.name)"
-              :aria-label="
-                label(prefs.favorites.includes(node.name) ? 'unsave' : 'save', {
-                  name: node.name,
-                })
-              "
-              @click="prefs.toggleFavorite(node.name)"
-            >
-              <AppIcon name="star" :size="16" />
-            </button>
-          </div>
-        </article>
+              <td>
+                <button
+                  class="node-main"
+                  :disabled="!!selecting || conn.isBusy"
+                  :aria-pressed="node.name === selected"
+                  :title="node.name"
+                  @click="select(node.name)"
+                >
+                  <span class="select-ring" aria-hidden="true"
+                    ><AppIcon
+                      v-if="node.name === selected"
+                      name="check"
+                      :size="12"
+                  /></span>
+                  <span class="node-identity">
+                    <strong>{{ node.name }}</strong>
+                    <small class="mobile-detail"
+                      >{{
+                        node.geo ? region(node.geo.flag) : label("global")
+                      }}
+                      · {{ node.kind.toUpperCase() }}</small
+                    >
+                  </span>
+                </button>
+              </td>
+              <td class="region-col">
+                <span class="region-cell"
+                  ><span aria-hidden="true">{{ node.geo?.flag }}</span
+                  >{{
+                    node.geo ? region(node.geo.flag) : label("global")
+                  }}</span
+                >
+              </td>
+              <td class="protocol-col">
+                <span class="protocol">{{ node.kind.toUpperCase() }}</span>
+              </td>
+              <td class="latency-col">
+                <span
+                  v-if="prefs.latency[node.name] != null"
+                  class="delay"
+                  :class="{ slow: (prefs.latency[node.name] ?? 0) > 180 }"
+                >
+                  <AppIcon name="signal" :size="14" />{{
+                    prefs.latency[node.name]
+                  }}
+                  ms
+                </span>
+                <span v-else class="untested">{{
+                  label(node.name in prefs.latency ? "unreachable" : "untested")
+                }}</span>
+              </td>
+              <td class="favorite-col">
+                <button
+                  class="favorite"
+                  :class="{ saved: prefs.favorites.includes(node.name) }"
+                  :aria-pressed="prefs.favorites.includes(node.name)"
+                  :aria-label="
+                    label(
+                      prefs.favorites.includes(node.name) ? 'unsave' : 'save',
+                      { name: node.name },
+                    )
+                  "
+                  @click="prefs.toggleFavorite(node.name)"
+                >
+                  <AppIcon name="star" :size="16" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
       <p v-if="filtered.length" class="nodes-footnote">
         <AppIcon name="info" :size="14" />{{ label("offlineHint") }}
@@ -469,390 +509,457 @@ onMounted(() => {
   </div>
 </template>
 <style scoped>
-.nodes-summary {
-  display: flex;
+.nodes-page {
+  min-width: 0;
+}
+.node-heading {
   align-items: center;
-  gap: 18px;
-  padding: 25px 28px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 18px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
-.summary-emblem {
-  width: 58px;
-  height: 58px;
-  border-radius: 16px;
+.node-heading h1 {
+  margin: 0;
+}
+.node-heading .directory-meta {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--lavender);
-  color: var(--primary);
-}
-.nodes-summary strong {
-  font-size: 26px;
-  font-weight: 600;
-}
-.nodes-summary small {
-  font-size: 13px;
-  font-weight: 400;
-  margin-left: 5px;
-}
-.nodes-summary p {
-  font-size: 11px;
-  color: var(--muted);
-  margin: 3px 0 0;
-}
-.nodes-summary > .button {
-  margin-left: auto;
-  font-size: 11px;
-}
-.node-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 15px;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
-}
-.node-tabs {
-  display: flex;
-  gap: 24px;
-  align-self: stretch;
-}
-.node-tabs > button {
-  border: 0;
-  background: none;
-  font-size: 12px;
-  display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   align-items: center;
-  padding: 17px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 5px 0 0;
   color: var(--muted);
-  border-bottom: 2px solid transparent;
+  font-variant-numeric: tabular-nums;
 }
-.node-tabs > button.active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
+.node-actions,
+.node-tabs,
+.directory-top,
+.selection-summary,
+.node-filters,
+.region-cell,
+.delay,
+.nodes-footnote {
+  display: flex;
+  align-items: center;
+}
+.node-actions {
+  gap: 8px;
+}
+.node-actions .button {
+  min-height: 36px;
+}
+.directory-top {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.node-tabs {
+  gap: 20px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.node-tabs button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 43px;
+  padding: 2px 0;
+  font-size: 13px;
   font-weight: 550;
 }
-.node-tabs span {
-  font-size: 11px;
-  background: var(--border);
-  padding: 0 5px;
-  border-radius: 4px;
+.node-tabs button.active {
+  color: var(--text);
+}
+.node-tabs button.active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--primary);
+}
+.node-tabs button span {
+  font:
+    11px ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.selection-summary {
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.selection-summary i {
+  height: 6px;
+  width: 6px;
+  background: var(--primary);
+  border-radius: 50%;
+}
+.selection-summary strong {
+  color: var(--text);
+  font-weight: 550;
 }
 .node-filters {
-  display: flex;
-  gap: 10px;
-  padding-bottom: 10px;
+  gap: 8px;
+  padding: 16px 0;
 }
 .search-field {
   display: flex;
   align-items: center;
-  gap: 7px;
-  background: var(--surface);
-  padding: 8px 11px;
+  gap: 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
+  background: var(--surface);
   color: var(--muted);
+  min-width: 130px;
+  flex: 1;
+  max-width: 420px;
+  height: 36px;
+  padding: 0 10px;
+}
+.search-field:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 .search-field input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  color: var(--text);
   border: 0;
   outline: none;
-  background: none;
-  color: var(--text);
-  width: 130px;
-  font-size: 11px;
 }
-.node-filters select {
-  width: 95px;
-  font-size: 11px;
-  padding: 8px;
+.node-filters .field,
+.policy-group .field {
+  width: auto;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 13px;
+  border-radius: 6px;
 }
-.country-filters {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 0 0 23px;
+.node-filters .field:last-child {
+  margin-inline-start: auto;
 }
-.country-filters button {
-  font-size: 11px;
-  padding: 6px 12px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--muted);
-}
-.country-filters button.active {
-  border-color: #dcd6f6;
-  background: var(--lavender);
-  color: var(--primary);
-}
-.node-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.node-card {
-  background: var(--surface);
+.table-shell {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  background: var(--surface);
+  border-radius: 8px;
   overflow: hidden;
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
+}
+.node-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.node-table th,
+.node-table td {
+  text-align: start;
+  vertical-align: middle;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.node-table th {
+  height: 36px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.node-table td {
+  height: 53px;
+  font-size: 13px;
+}
+.node-table tr:last-child td {
+  border-bottom: 0;
+}
+.node-table tbody tr:hover {
+  background: var(--surface-soft);
+}
+.node-table .region-col {
+  width: 18%;
+}
+.node-table .protocol-col {
+  width: 17%;
+}
+.node-table .latency-col {
+  width: 16%;
+}
+.node-table .favorite-col {
+  width: 44px;
+  padding-inline: 4px;
+  text-align: center;
 }
 .node-card.selected {
-  border-color: #b7a6ee;
-  box-shadow: 0 0 0 2px #a593e60b;
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
+.node-card.selected td:first-child {
+  box-shadow: inset 3px 0 var(--primary);
 }
 .node-main {
-  background: none;
-  width: 100%;
-  padding: 20px 17px 17px;
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 43px;
+  width: 100%;
   border: 0;
-  text-align: left;
-}
-.flag {
-  font-size: 23px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--surface-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.node-text {
-  min-width: 0;
-  flex: 1;
-}
-.node-text strong {
-  font-size: 12px;
-  font-weight: 550;
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.node-text small {
-  font-size: 11px;
-  color: var(--muted);
-  display: block;
-  margin-top: 5px;
-}
-.node-text i {
-  font-style: normal;
-  margin: 0 4px;
+  border-radius: 4px;
+  color: var(--text);
+  background: transparent;
+  text-align: start;
+  padding: 3px 0;
 }
 .select-ring {
-  width: 17px;
-  height: 17px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  color: white;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--border);
 }
 .selected .select-ring {
   background: var(--primary);
   border-color: var(--primary);
+  color: var(--on-primary, white);
 }
-.node-card-bottom {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  border-top: 1px solid var(--border);
-  padding: 10px 17px;
-  font-size: 11px;
+.node-identity {
+  min-width: 0;
+}
+.node-identity strong {
+  display: block;
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mobile-detail {
+  display: none;
+}
+.region-cell {
+  gap: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.region-cell > span {
+  font-size: 16px;
+  line-height: 1;
+}
+.protocol,
+.delay {
+  font:
+    12px ui-monospace,
+    "SFMono-Regular",
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.protocol {
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .delay {
   color: var(--green);
-  display: flex;
-  gap: 5px;
-  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 .delay.slow {
-  color: #ca9a54;
+  color: var(--warning);
 }
 .untested {
   color: var(--muted);
+  font-size: 12px;
 }
 .favorite {
+  color: var(--muted);
   padding: 0;
   border: 0;
-  background: none;
-  margin-left: auto;
-  color: #c3c3cf;
-  display: flex;
+  border-radius: 5px;
+  background: transparent;
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+}
+.favorite:hover {
+  background: var(--surface-soft);
+  color: var(--text);
 }
 .favorite.saved {
-  color: #d6a54d;
+  color: var(--primary);
 }
 .favorite.saved :deep(svg) {
-  fill: #d6a54d33;
-}
-.selected-tag {
-  font-size: 11px;
-  color: var(--primary);
-  margin-left: auto;
+  fill: color-mix(in srgb, var(--primary) 20%, transparent);
 }
 .nodes-footnote {
-  display: flex;
-  align-items: center;
   gap: 7px;
-  font-size: 10px;
+  margin: 14px 0;
   color: var(--muted);
-  margin-top: 23px;
+  font-size: 12px;
+  line-height: 1.6;
 }
-.error-note {
-  margin-bottom: 20px;
+.nodes-footnote svg {
+  flex: 0 0 auto;
 }
-@media (max-width: 1120px) {
-  .node-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .node-tabs {
-    gap: 14px;
-  }
-  .node-filters input {
-    width: 105px;
-  }
-  .node-toolbar {
-    flex-wrap: wrap;
-  }
-}
-@media (max-width: 560px) {
-  .nodes-summary {
-    padding: 20px;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .nodes-summary > .button {
-    margin-left: 0;
-  }
-  .summary-emblem {
-    width: 48px;
-    height: 48px;
-  }
-  .nodes-summary p {
-    max-width: 225px;
-    font-size: 10px;
-  }
-  .nodes-summary strong {
-    font-size: 24px;
-  }
-  .node-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .node-toolbar {
-    display: block;
-  }
-  .node-filters {
-    margin-top: 12px;
-  }
-  .search-field {
-    flex: 1;
-  }
-  .node-filters input {
-    width: 100%;
-  }
-  .country-filters {
-    gap: 4px;
-  }
-  .node-main {
-    padding: 18px;
-  }
-  .nodes-footnote {
-    align-items: flex-start;
-    line-height: 1.8;
-  }
-  .nodes-footnote svg {
-    flex-shrink: 0;
-    margin-top: 3px;
-  }
-}
-.summary-body {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.group-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
-  gap: 16px;
+.group-list {
+  border-top: 1px solid var(--border);
 }
 .policy-group {
-  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(
+      130px,
+      220px
+    );
+  gap: 8px 16px;
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
 }
 .policy-group header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  align-items: baseline;
+  min-width: 0;
 }
 .policy-group h2 {
-  font-size: 17px;
+  margin: 0 0 2px;
+  font-size: 15px;
   overflow-wrap: anywhere;
-  margin: 0;
 }
 .policy-group small,
-.policy-group p {
-  font-size: 12px;
+.policy-group p,
+.policy-group summary {
   color: var(--muted);
+  font-size: 12px;
 }
-.policy-group strong {
-  color: var(--text);
+.policy-group p {
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.policy-group select {
+.policy-group p strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.policy-group .field {
   width: 100%;
 }
+.policy-group details {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.policy-group details[open] {
+  align-self: start;
+}
 .policy-group summary {
-  margin-top: 10px;
-  padding-block: 6px;
   color: var(--primary);
-  font-size: 12px;
   cursor: pointer;
+  width: fit-content;
+  padding: 6px 0;
 }
 .members {
-  font-size: 12px;
-  padding-inline-start: 16px;
+  padding-inline-start: 20px;
+  margin: 6px 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
-.search-field:focus-within {
-  border-color: var(--primary);
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.node-main:focus-visible {
-  outline-offset: -3px;
+
+@media (max-width: 860px) {
+  .selection-summary {
+    padding-bottom: 7px;
+  }
+  .node-table .region-col {
+    width: 20%;
+  }
+  .node-table .protocol-col {
+    width: 18%;
+  }
 }
-.favorite {
-  min-width: 32px;
-  min-height: 32px;
-  align-items: center;
-  justify-content: center;
-}
-@media (max-width: 560px) {
-  .node-filters,
-  .node-tabs {
+@media (max-width: 650px) {
+  .node-heading {
     flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 15px;
   }
   .node-tabs {
-    gap: 12px;
+    gap: 15px;
   }
-  .node-filters select {
-    width: auto;
+  .directory-top {
+    display: block;
   }
-  .search-field,
-  .search-field input {
+  .node-tabs button.active::after {
+    bottom: 0;
+  }
+  .selection-summary {
+    padding: 5px 0 10px;
+  }
+  .node-filters {
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+  .search-field {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .node-filters .field {
     min-width: 0;
+    flex: 1;
+  }
+  .node-filters .field:last-child {
+    margin-inline-start: 0;
+  }
+  .node-table td,
+  .node-table th {
+    padding-inline: 8px;
+  }
+  .node-table .region-col,
+  .node-table .protocol-col {
+    display: none;
+  }
+  .node-table .latency-col {
+    width: 22%;
+  }
+  .node-table .favorite-col {
+    width: 40px;
+  }
+  .node-main {
+    gap: 7px;
+  }
+  .mobile-detail {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .policy-group {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .policy-group details {
+    grid-column: auto;
+  }
+  .policy-group select,
+  .policy-group details[open] {
+    grid-column: 1 / -1;
+  }
+  .nodes-footnote {
+    align-items: baseline;
   }
 }
 </style>

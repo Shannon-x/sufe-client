@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner';
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { NButton, NEmpty, NSkeleton, useMessage } from "naive-ui";
+import { NButton, NEmpty, NSkeleton } from "naive-ui";
 import { api } from "@/api";
 import type { Plan } from "@/types";
 import { formatError } from "@/utils/error";
@@ -12,7 +13,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useFeaturesStore } from "@/stores/features";
 const { t } = useI18n();
 const router = useRouter();
-const toast = useMessage();
+
 const auth = useAuthStore();
 const featuresConfig = useFeaturesStore();
 const plans = ref<Plan[]>([]);
@@ -105,18 +106,18 @@ onMounted(load);
 </script>
 <template>
   <section class="plans-page">
-    <div class="catalog-intro">
+    <div class="page-heading">
       <div>
         <h1>{{ $t('ui.plans.choosePlan') }}</h1>
         <p>{{ $t('ui.plans.plansDescription') }}</p>
       </div>
-      <NButton secondary round @click="router.push({ name: 'orders' })"
+      <NButton secondary @click="router.push({ name: 'orders' })"
         >{{ $t('ui.plans.myOrders') }}</NButton
       >
     </div>
     <div class="catalog-bar">
       <div class="small-label">
-        <span />{{ $t('ui.plans.allPlans') }} <b>{{ visible.length }}</b>
+        {{ $t('ui.plans.allPlans') }} <b>{{ visible.length }}</b>
       </div>
       <NButton text :loading="loading" @click="load">{{ $t('ui.plans.refreshPlans') }}</NButton>
     </div>
@@ -141,43 +142,18 @@ onMounted(load);
     </div>
     <div v-else class="plan-grid">
       <article
-        v-for="(plan, index) in visible"
+        v-for="plan in visible"
         :key="plan.id"
         class="plan-card"
         :class="{ current: plan.id === auth.userInfo?.plan_id }"
       >
         <div class="plan-top">
-          <div class="plan-symbol" :class="'symbol-' + (index % 3)">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-              <path
-                v-if="index % 3 === 0"
-                d="M12 3 4 8v8l8 5 8-5V8l-8-5Zm0 0v18M4 8l8 5 8-5"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-              <path
-                v-else-if="index % 3 === 1"
-                d="m13 2-9 12h7l-1 8 10-13h-7l0-7Z"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-              <path
-                v-else
-                d="m12 3 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </div>
+          <h2>{{ plan.name }}</h2>
           <span v-if="plan.id === auth.userInfo?.plan_id" class="plan-badge"
             >{{ $t('ui.plans.currentPlan') }}</span
           ><span v-else-if="!plan.sell" class="unavailable-badge">{{ $t('ui.plans.notSelling') }}</span
           >
         </div>
-        <h3>{{ plan.name }}</h3>
         <p class="plan-description">
           {{ plan.transfer_enable }} GB
           {{
@@ -198,17 +174,14 @@ onMounted(load);
             :key="row.key"
             type="button"
             :class="{ active: activePrice(plan)?.key === row.key }"
+            :aria-pressed="activePrice(plan)?.key === row.key"
             @click="selected[plan.id] = row.key"
           >
             {{ row.label }}
           </button>
         </div>
         <div class="plan-divider" />
-        <ul class="plan-features">
-          <li>
-            <span class="check">✓</span
-            ><span>{{ plan.transfer_enable }} {{ $t('ui.plans.fastData') }}</span>
-          </li>
+        <ul v-if="features(plan.content).length" class="plan-features">
           <li
             v-for="(feature, i) in features(plan.content)"
             :key="i"
@@ -216,9 +189,6 @@ onMounted(load);
           >
             <span class="check">{{ feature.support ? "✓" : "−" }}</span
             ><span>{{ feature.text }}</span>
-          </li>
-          <li v-if="!features(plan.content).length">
-            <span class="check">✓</span><span>{{ $t('ui.plans.multiDevice') }}</span>
           </li>
         </ul>
         <NButton
@@ -248,9 +218,7 @@ onMounted(load);
       </article>
     </div>
     <div class="purchase-note">
-      <div class="note-icon">i</div>
       <div>
-        <strong>{{ $t('ui.plans.checkoutInfo') }}</strong>
         <p>
           {{ $t('ui.plans.checkoutHelp') }}
         </p>
@@ -272,24 +240,7 @@ onMounted(load);
 .plans-page {
   color: var(--text);
 }
-.catalog-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  margin: 5px 0 33px;
-}
-.catalog-intro h1 {
-  font-size: 27px;
-  letter-spacing: -0.6px;
-  font-weight: 650;
-  margin: 11px 0 10px;
-}
-.catalog-intro p {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0;
-}
+
 .catalog-bar {
   display: flex;
   align-items: center;
@@ -303,16 +254,11 @@ onMounted(load);
   font-size: 13px;
   font-weight: 600;
 }
-.small-label > span {
-  width: 6px;
-  height: 6px;
-  background: var(--primary);
-  border-radius: 50%;
-}
+
 .small-label b {
   font-size: 11px;
   color: var(--muted);
-  background: var(--lavender);
+  background: var(--green-soft);
   padding: 1px 7px;
   border-radius: 6px;
 }
@@ -328,61 +274,40 @@ onMounted(load);
 .plan-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: 12px;
   padding: 27px 25px 22px;
   display: flex;
   flex-direction: column;
   position: relative;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
 }
-.plan-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 34px #34305408;
-}
+
 .plan-card.current {
   border-color: var(--primary);
-  box-shadow: 0 7px 25px #7165e910;
+  box-shadow: inset 0 3px 0 var(--primary);
 }
 .plan-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-.plan-symbol {
-  height: 49px;
-  width: 49px;
-  border-radius: 15px;
-  background: var(--lavender);
-  color: var(--primary);
-  display: grid;
-  place-items: center;
-}
-.symbol-1 {
-  background: var(--lavender);
-  color: var(--primary);
-}
-.symbol-2 {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
+
 .plan-badge,
 .unavailable-badge {
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
   padding: 5px 9px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: 12px;
 }
 .unavailable-badge {
   color: var(--muted);
   background: var(--surface-soft);
 }
-.plan-card h3 {
+.plan-top h2 {
   font-size: 21px;
   font-weight: 650;
-  margin: 22px 0 5px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .plan-description {
   margin: 0;
@@ -428,12 +353,12 @@ onMounted(load);
   color: var(--muted);
   background: var(--surface-soft);
   padding: 6px 8px;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 .period-selector button.active {
   color: var(--primary);
-  background: var(--lavender);
+  background: var(--green-soft);
   font-weight: 600;
 }
 .plan-divider {
@@ -460,14 +385,15 @@ onMounted(load);
 }
 .check {
   color: var(--primary);
-  font-size: 10px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 .unsupported {
-  opacity: 0.45;
+  color: var(--muted);
   text-decoration: line-through;
 }
 .buy-button {
+  margin-top: auto;
   width: 100%;
   border-radius: 11px !important;
   font-size: 12px !important;
@@ -480,35 +406,19 @@ onMounted(load);
   border: 0;
   background: transparent;
   color: var(--primary);
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 13px;
   cursor: pointer;
 }
 .purchase-note {
   margin-top: 26px;
-  border: 1px solid var(--border);
-  border-radius: 17px;
-  padding: 20px 23px;
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
   display: flex;
   align-items: center;
   gap: 14px;
-  background: var(--surface-soft);
 }
-.note-icon {
-  height: 30px;
-  width: 30px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--primary);
-  flex-shrink: 0;
-}
-.purchase-note strong {
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--text);
-}
+
 .purchase-note p {
   font-size: 11px;
   color: var(--muted);
@@ -527,7 +437,7 @@ onMounted(load);
 .empty-card {
   background: var(--surface);
   padding: 70px 20px;
-  border-radius: 24px;
+  border-radius: 12px;
 }
 @media (max-width: 1150px) {
   .plan-grid {
@@ -538,12 +448,7 @@ onMounted(load);
   .plan-grid {
     grid-template-columns: 1fr;
   }
-  .catalog-intro {
-    align-items: start;
-  }
-  .catalog-intro h1 {
-    font-size: 23px;
-  }
+
   .purchase-note {
     flex-wrap: wrap;
   }

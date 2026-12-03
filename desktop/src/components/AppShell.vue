@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useDialog, useMessage } from 'naive-ui';
+import { useDialog } from 'naive-ui';
 import AppIcon from './AppIcon.vue';
+import QuickJump from './QuickJump.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useConnectionStore } from '@/stores/connection';
 import { useThemeStore } from '@/stores/theme';
@@ -15,10 +17,9 @@ import { useI18n } from 'vue-i18n';
 import { isDesktop, isPreview } from '@/platform';
 import { bytes } from '@/utils/format';
 import { formatError } from '@/utils/error';
-import { version } from '../../package.json';
 import { offerUpdate } from '@/utils/updater';
 const auth=useAuthStore(), conn=useConnectionStore(), theme=useThemeStore(), features=useFeaturesStore(), plans=usePlanStore();
-const route=useRoute(), router=useRouter(), dialog=useDialog(), message=useMessage();
+const route=useRoute(), router=useRouter(), dialog=useDialog();
 const mobileOpen = ref(false);
 const mobileQuery = window.matchMedia('(max-width: 760px)');
 const compact = ref(mobileQuery.matches);
@@ -38,6 +39,11 @@ async function closeMenu(destination: HTMLElement | undefined = menuButton.value
   mobileOpen.value = false;
   await nextTick();
   destination?.focus({ preventScroll: true });
+}
+function onSidebarClick(event: MouseEvent) {
+  if (mobileOpen.value && event.target instanceof Element && event.target.closest('a')) {
+    void closeMenu(mainContent.value);
+  }
 }
 function trapMenuFocus(event: KeyboardEvent) {
   if (!compact.value || !mobileOpen.value) return;
@@ -64,13 +70,23 @@ const navigation: {label:string;icon:string;path:string;feature?:Feature}[]=[
   {label:'workspace.rules',icon:'rules',path:'/rules',feature:'custom_rules'},
 ];
 const tools=[{label:'workspace.connections',icon:'activity',path:'/connections'},{label:'workspace.logs',icon:'terminal',path:'/logs'},{label:'workspace.settings',icon:'settings',path:'/settings'}];
+const secondaryNavigation: typeof navigation = [
+  { label: 'workspace.account', icon: 'user', path: '/account' },
+  { label: 'workspace.notices', icon: 'bell', path: '/notices', feature: 'notice' },
+  { label: 'workspace.support', icon: 'chat', path: '/support', feature: 'chatwoot' },
+  { label: 'workspace.tickets', icon: 'headphones', path: '/tickets', feature: 'tickets' },
+];
+const quickItems = computed(() => {
+  const entries: typeof navigation = [...navigation, ...tools, ...secondaryNavigation];
+  return entries.filter(item => !item.feature || features.enabled(item.feature))
+    .map(item => ({ path: item.path, label: t(item.label), icon: item.icon }));
+});
 const used=computed(()=> (auth.subscribe?.u||0)+(auth.subscribe?.d||0));
 const total=computed(()=> auth.subscribe?.transfer_enable||0);
 const percent=computed(()=>total.value?Math.min(100,used.value/total.value*100):0);
 const active=(path:string)=>path==='/'?route.path==='/':route.path.startsWith(path);
 const pageKeys: Record<string, string> = {
-  ...Object.fromEntries([...navigation, ...tools].map(item => [item.path, item.label])),
-  '/notices': 'workspace.notices', '/account': 'workspace.account', '/support': 'workspace.support', '/tickets': 'workspace.tickets',
+  ...Object.fromEntries([...navigation, ...tools, ...secondaryNavigation].map(item => [item.path, item.label])),
 };
 watch(() => route.path, () => { if (mobileOpen.value) void closeMenu(mainContent.value); });
 let timer: number|undefined;
@@ -129,63 +145,703 @@ function logout(){dialog.warning({title:t('workspace.logoutHeading'),content:t('
 <template>
   <div class="app-layout">
     <div v-if="mobileOpen" class="nav-overlay" aria-hidden="true" @click="closeMenu()" />
-    <aside id="workspace-navigation" class="sidebar" :class="{open:mobileOpen}"
-      :inert="compact && !mobileOpen" :aria-hidden="compact && !mobileOpen || undefined" :role="mobileOpen ? 'dialog' : undefined"
-      :aria-modal="mobileOpen || undefined" :aria-label="t('workspace.navigation')"
-      @keydown.esc="mobileOpen && closeMenu()" @keydown.tab="trapMenuFocus">
-      <button v-if="mobileOpen" ref="closeButton" class="drawer-close icon-button" :aria-label="t('workspace.closeNav')" @click="closeMenu()"><AppIcon name="close" /></button>
-      <RouterLink to="/" class="brand"><span class="brand-symbol"><AppIcon name="lightning" :size="23" /></span><span class="brand-word">{{features.config?.brand_name||'Sufe'}}</span></RouterLink>
-      <div class="sidebar-label">{{ t('workspace.workspace') }}</div>
-      <nav @click="mobileOpen && ($event.target as Element).closest('a') && closeMenu(mainContent)" :aria-label="t('workspace.navigation')"><template v-for="item in navigation" :key="item.path"><RouterLink v-if="!item.feature||features.enabled(item.feature)" :to="item.path" :class="{active:active(item.path)}" :aria-current="active(item.path)?'page':undefined"><AppIcon :name="item.icon" :size="19" /><span>{{t(item.label)}}</span><span v-if="active(item.path)" class="nav-dot" /></RouterLink></template></nav>
-      <div class="sidebar-label second">{{ t('workspace.tools') }}</div>
-      <nav @click="mobileOpen && ($event.target as Element).closest('a') && closeMenu(mainContent)" :aria-label="t('workspace.toolsNav')"><RouterLink v-for="item in tools" :key="item.path" :to="item.path" :class="{active:active(item.path)}"><AppIcon :name="item.icon" :size="19" /><span>{{t(item.label)}}</span></RouterLink></nav>
+    <aside
+      id="workspace-navigation"
+      class="sidebar"
+      :class="{ open: mobileOpen }"
+      :inert="compact && !mobileOpen"
+      :aria-hidden="(compact && !mobileOpen) || undefined"
+      :role="mobileOpen ? 'dialog' : undefined"
+      :aria-modal="mobileOpen || undefined"
+      :aria-label="t('workspace.navigation')"
+      @click="onSidebarClick"
+      @keydown.esc="mobileOpen && closeMenu()"
+      @keydown.tab="trapMenuFocus"
+    >
+      <button
+        v-if="mobileOpen"
+        ref="closeButton"
+        class="drawer-close"
+        :aria-label="t('workspace.closeNav')"
+        @click="closeMenu()"
+      >
+        <AppIcon name="close" :size="18" />
+      </button>
+      <RouterLink to="/" class="brand">
+        <span class="brand-mark"><AppIcon name="lightning" :size="22" /></span>
+        <span>{{ features.config?.brand_name || "Sufe" }}</span>
+      </RouterLink>
+      <div class="sidebar-groups">
+        <div class="sidebar-label">{{ t("workspace.workspace") }}</div>
+        <nav :aria-label="t('workspace.navigation')">
+          <template v-for="item in navigation" :key="item.path">
+            <RouterLink
+              v-if="!item.feature || features.enabled(item.feature)"
+              :to="item.path"
+              :class="{ active: active(item.path) }"
+              :aria-current="active(item.path) ? 'page' : undefined"
+            >
+              <AppIcon :name="item.icon" :size="18" />{{ t(item.label) }}
+            </RouterLink>
+          </template>
+        </nav>
+        <div class="sidebar-label second">{{ t("workspace.tools") }}</div>
+        <nav :aria-label="t('workspace.toolsNav')">
+          <RouterLink
+            v-for="item in tools"
+            :key="item.path"
+            :to="item.path"
+            :class="{ active: active(item.path) }"
+            :aria-current="active(item.path) ? 'page' : undefined"
+          >
+            <AppIcon :name="item.icon" :size="18" />{{ t(item.label) }}
+          </RouterLink>
+        </nav>
+      </div>
       <div class="sidebar-bottom">
-        <div v-if="features.enabled('purchase')" class="subscription-mini"><div><AppIcon name="lightning" :size="16" /><span>{{plans.nameFor(auth.subscribe?.plan_id)||t('workspace.subscription')}}</span><span class="mini-badge">{{auth.subscribe?.plan_id?t('workspace.subscribed'):t('workspace.inactive')}}</span></div><p>{{ t('workspace.used') }} <strong>{{bytes(used)}} / {{bytes(total)}}</strong></p><div class="mini-track"><i :style="{width:percent+'%'}" /></div><RouterLink to="/plans">{{auth.subscribe?.plan_id?t('workspace.managePlan'):t('workspace.chooseSubscription')}}<AppIcon name="arrow" :size="15" /></RouterLink></div>
-        <RouterLink v-if="features.enabled('chatwoot')||features.enabled('tickets')" :to="features.enabled('chatwoot')?'/support':'/tickets'" class="help-link"><AppIcon name="headphones" :size="18" /><span>{{ t('workspace.help') }}</span><AppIcon name="chevron" :size="14" /></RouterLink>
-        <div class="sidebar-account"><RouterLink to="/account" class="account-link"><span class="avatar">{{(auth.session?.email?.[0]||'S').toUpperCase()}}</span><div><strong>{{auth.session?.email?.split('@')[0]||t('workspace.myAccount')}}</strong><small>{{ t('workspace.manageAccount') }}</small></div></RouterLink><button class="logout-button" :title="t('workspace.logout')" :aria-label="t('workspace.logout')" @click="logout"><AppIcon name="logout" :size="17" /></button></div>
+        <RouterLink
+          v-if="features.enabled('purchase')"
+          to="/plans"
+          class="subscription-mini"
+          :title="t('workspace.managePlan')"
+        >
+          <span class="subscription-title"
+            ><AppIcon name="wallet" :size="15" /><strong>{{
+              plans.nameFor(auth.subscribe?.plan_id) || t("workspace.subscription")
+            }}</strong
+            ><AppIcon name="chevron" :size="13"
+          /></span>
+          <template v-if="total">
+            <span class="mini-track"><i :style="{ width: percent + '%' }" /></span>
+            <span class="quota-line"
+              ><span>{{ t("workspace.used") }}</span>
+              <span>{{ bytes(used) }} / {{ bytes(total) }}</span></span
+            >
+          </template>
+          <span v-else class="quota-line">{{
+            auth.subscribe?.plan_id ? t("workspace.managePlan") : t("workspace.chooseSubscription")
+          }}</span>
+        </RouterLink>
+        <RouterLink
+          v-if="features.enabled('chatwoot') || features.enabled('tickets')"
+          :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
+          class="help-link"
+          :class="{ active: ['/tickets', '/support'].some(active) }"
+        >
+          <AppIcon name="headphones" :size="17" /><span>{{ t("workspace.help") }}</span
+          ><AppIcon name="chevron" :size="13" />
+        </RouterLink>
+        <div class="sidebar-account">
+          <RouterLink to="/account" class="account-link" :title="auth.session?.email">
+            <span class="avatar">{{ (auth.session?.email?.[0] || "S").toUpperCase() }}</span>
+            <span class="account-copy"
+              ><strong>{{ auth.session?.email?.split("@")[0] || t("workspace.myAccount") }}</strong
+              ><small>{{ t("workspace.account") }}</small></span
+            >
+          </RouterLink>
+          <button
+            class="logout-button"
+            :title="t('workspace.logout')"
+            :aria-label="t('workspace.logout')"
+            @click="logout"
+          >
+            <AppIcon name="logout" :size="17" />
+          </button>
+        </div>
       </div>
     </aside>
+
     <div class="workspace" :inert="mobileOpen">
-      <header class="workspace-header"><div class="breadcrumb"><button class="mobile-menu icon-button" ref="menuButton" :aria-label="t('workspace.openNav')" aria-controls="workspace-navigation" :aria-expanded="mobileOpen" @click="openMenu"><AppIcon name="menu" /></button><span class="breadcrumb-root">{{ t('workspace.workspace') }}</span><span class="slash">/</span><strong>{{t(pageKeys[route.path] || 'workspace.tickets')}}</strong></div><div class="header-actions"><span class="connection-label" :class="{online:conn.isConnected}"><i class="status-dot" />{{conn.isConnected?t('workspace.connected'):conn.isBusy?t('workspace.connecting'):t('workspace.disconnected')}}</span><span class="header-divider" /><button class="header-icon" :aria-label="theme.dark?t('workspace.lightTheme'):t('workspace.darkTheme')" @click="theme.toggle"><AppIcon :name="theme.dark?'sun':'moon'" :size="19" /></button><RouterLink v-if="features.enabled('notice')" class="header-icon" to="/notices" :aria-label="t('workspace.notices')"><AppIcon name="bell" :size="19" /></RouterLink><RouterLink to="/account" class="avatar small" :aria-label="t('workspace.account')">{{(auth.session?.email?.[0]||'S').toUpperCase()}}</RouterLink></div></header>
-      <div v-if="isPreview" class="preview-banner"><AppIcon name="info" :size="14" />{{ t('workspace.preview') }}</div>
-      <div v-if="background.nodesChanged&&conn.isConnected" class="nodes-notice" role="status"><AppIcon name="refresh" :size="14" /><span>{{ t('workspace.nodesChanged') }}</span><button class="text-button" :disabled="reconnecting" @click="reconnectForNodes">{{reconnecting?t('workspace.reconnecting'):t('workspace.reconnect')}}</button><button class="text-button muted" @click="background.nodesChanged=false">{{ t('workspace.later') }}</button></div>
-      <RouterLink v-if="features.enabled('chatwoot')&&support.unread&&route.path!=='/support'" to="/support" class="support-notice"><AppIcon name="chat" :size="18"/><span>{{ t("workspace.supportUnread", { count: support.unread }) }}<small>{{support.latestNotice||t('workspace.viewChat')}}</small></span><AppIcon name="chevron" :size="15"/></RouterLink>
-      <main ref="mainContent" tabindex="-1" id="main-content" class="workspace-content"><RouterView /></main>
-      <footer class="workspace-footer"><span><i class="status-dot" /> {{features.config?.brand_name || "Sufe"}}</span><span>Powered by mihomo <i>·</i> v{{version}}</span></footer>
+      <header class="workspace-header glass-material">
+        <div class="breadcrumb">
+          <button
+            class="mobile-menu"
+            ref="menuButton"
+            :aria-label="t('workspace.openNav')"
+            aria-controls="workspace-navigation"
+            :aria-expanded="mobileOpen"
+            @click="openMenu"
+          >
+            <AppIcon name="menu" :size="19" />
+          </button>
+          <span class="breadcrumb-root">{{ t("workspace.workspace") }}</span
+          ><AppIcon class="breadcrumb-chevron" name="chevron" :size="12" />
+          <strong>{{ t(pageKeys[route.path] || "workspace.tickets") }}</strong>
+        </div>
+        <div class="header-actions">
+          <QuickJump :items="quickItems" />
+          <span class="connection-label" :class="{ online: conn.isConnected, busy: conn.isBusy }"
+            ><i />{{
+              conn.isConnected
+                ? t("workspace.connected")
+                : conn.isBusy
+                  ? t("workspace.connecting")
+                  : t("workspace.disconnected")
+            }}</span
+          >
+          <span class="header-divider" />
+          <button
+            class="header-icon"
+            :title="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
+            :aria-label="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
+            @click="theme.toggle"
+          >
+            <AppIcon :name="theme.dark ? 'sun' : 'moon'" :size="18" />
+          </button>
+          <RouterLink
+            v-if="features.enabled('notice')"
+            class="header-icon"
+            to="/notices"
+            :title="t('workspace.notices')"
+            :aria-label="t('workspace.notices')"
+            ><AppIcon name="bell" :size="18"
+          /></RouterLink>
+          <RouterLink to="/account" class="avatar header-avatar" :aria-label="t('workspace.account')">{{
+            (auth.session?.email?.[0] || "S").toUpperCase()
+          }}</RouterLink>
+        </div>
+      </header>
+      <div v-if="isPreview" class="preview-banner">
+        <AppIcon name="info" :size="13" />{{ t("workspace.preview") }}
+      </div>
+      <div v-if="background.nodesChanged && conn.isConnected" class="nodes-notice" role="status">
+        <AppIcon name="refresh" :size="14" /><span>{{ t("workspace.nodesChanged") }}</span
+        ><button class="text-button" :disabled="reconnecting" @click="reconnectForNodes">
+          {{ reconnecting ? t("workspace.reconnecting") : t("workspace.reconnect") }}</button
+        ><button class="text-button muted" @click="background.nodesChanged = false">
+          {{ t("workspace.later") }}
+        </button>
+      </div>
+      <RouterLink
+        v-if="features.enabled('chatwoot') && support.unread && route.path !== '/support'"
+        to="/support"
+        class="support-notice"
+        ><AppIcon name="chat" :size="18" /><span
+          >{{ t("workspace.supportUnread", { count: support.unread })
+          }}<small>{{ support.latestNotice || t("workspace.viewChat") }}</small></span
+        ><AppIcon name="chevron" :size="15"
+      /></RouterLink>
+      <main ref="mainContent" tabindex="-1" id="main-content" class="workspace-content">
+        <RouterView />
+      </main>
     </div>
   </div>
 </template>
 <style scoped>
-.support-notice{position:fixed;right:28px;bottom:26px;z-index:30;display:flex;align-items:center;gap:13px;padding:17px 21px;border:1px solid #b7a6ee;border-radius:14px;background:var(--surface);color:var(--primary);box-shadow:0 8px 35px #55427420;font-size:12px;max-width:calc(100vw - 36px)}.support-notice small{display:block;font-size:10px;color:var(--muted);margin-top:4px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.app-layout{display:flex;min-height:100vh}.sidebar{width:222px;position:fixed;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:32px 18px 0;display:flex;flex-direction:column;z-index:40}.brand{display:flex;align-items:center;gap:10px;color:var(--text);padding:0 10px;margin-bottom:43px}.sidebar-label{font-size:10px;letter-spacing:1.2px;color:var(--muted);padding-left:16px;margin-bottom:12px}.sidebar-label.second{margin-top:33px}.sidebar nav{display:flex;flex-direction:column;gap:7px}.sidebar nav a{padding:12px 16px;display:flex;align-items:center;gap:13px;color:#7d8093;font-size:13px;border-radius:10px;position:relative}.sidebar nav a:hover{background:var(--surface-soft);color:var(--primary)}.sidebar nav a.active{background:var(--lavender);color:var(--primary);font-weight:600}.nav-dot{margin-left:auto;width:5px;height:5px;border-radius:50%;background:var(--primary)}.sidebar-bottom{margin-top:auto;padding-top:36px}.subscription-mini{background:var(--surface-soft);padding:16px 13px;border:1px solid var(--border);border-radius:12px}.subscription-mini>div:first-child{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}.subscription-mini svg{color:var(--primary)}.mini-badge{white-space:nowrap;font-size:10px;margin-left:auto;color:var(--primary);font-weight:400;background:var(--lavender);padding:1px 4px;border-radius:3px}.subscription-mini p{font-size:9px;color:var(--muted);margin:14px 0 8px}.subscription-mini p strong{font-weight:400;float:right;font-size:9px}.subscription-mini p{display:flex;flex-wrap:wrap;gap:2px 5px;justify-content:space-between}.mini-track{height:4px;background:var(--border);border-radius:3px;overflow:hidden}.mini-track i{height:100%;display:block;background:var(--primary);border-radius:3px}.subscription-mini>a{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:11px}.help-link{display:flex;align-items:center;gap:10px;padding:22px 13px;color:var(--muted);font-size:12px}.help-link svg:last-child{margin-left:auto}.sidebar-account{display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding:20px 4px}.account-link{display:flex;gap:9px;align-items:center;color:var(--text);min-width:0;flex:1}.account-link>div{min-width:0}.account-link strong{display:block;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.account-link small{display:block;font-size:10px;color:var(--muted);margin-top:2px}.avatar{width:35px;height:35px;border-radius:50%;background:#e9e5f8;color:#8573c1;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:650;flex-shrink:0}.avatar.small{width:30px;height:30px;font-size:12px;margin-left:8px}.logout-button{padding:6px;background:none;border:0;color:var(--muted)}.workspace{margin-left:222px;min-width:0;flex:1;display:flex;flex-direction:column}.workspace-header{height:80px;display:flex;align-items:center;justify-content:space-between;padding:0 38px;border-bottom:1px solid var(--border);background:var(--surface);gap:12px}.breadcrumb{display:flex;gap:15px;align-items:center;font-size:12px}.breadcrumb-root,.slash{color:var(--muted)}.breadcrumb strong{font-weight:500}.header-actions{display:flex;gap:21px;align-items:center}.connection-label{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:7px}.connection-label.online{color:var(--green)}.header-divider{height:16px;width:1px;background:var(--border)}.header-icon{padding:0;border:0;background:none;color:var(--muted);display:inline-flex}.workspace-content{padding:34px 38px 20px;max-width:1480px;width:100%;margin:0 auto;flex:1;min-width:0}.workspace-footer{display:flex;justify-content:space-between;padding:20px 38px 22px;color:var(--muted);font-size:10px;gap:10px}.workspace-footer span{display:flex;align-items:center;gap:6px}.workspace-footer .status-dot{width:4px;height:4px;color:var(--green)}.workspace-footer i{font-style:normal;margin:0 4px}.preview-banner{font-size:11px;padding:6px 38px;background:var(--lavender);color:var(--primary);display:flex;align-items:center;gap:7px}.nodes-notice{font-size:11px;padding:8px 38px;background:var(--lavender);color:var(--primary);display:flex;align-items:center;gap:10px;flex-wrap:wrap}.nodes-notice span{margin-right:auto}.nodes-notice .text-button{font-size:11px}.nodes-notice .text-button.muted{color:var(--muted)}.mobile-menu{display:none}.nav-overlay{position:fixed;inset:0;background:#11142c50;z-index:39;border:0}
-@media(min-width:1550px){.sidebar{width:240px;padding-left:24px;padding-right:24px}.workspace{margin-left:240px}.workspace-content{padding-top:40px}}
-@media(max-height:810px) and (min-width:761px){.sidebar{padding-top:22px}.brand{margin-bottom:26px}.sidebar nav a{padding:10px 16px}.sidebar-label.second{margin-top:22px}.sidebar-bottom{padding-top:22px}.subscription-mini{padding:12px}.help-link{padding:16px 13px}.sidebar-account{padding:14px 4px}}
-@media(max-width:1100px){.workspace-header{padding:0 26px}.workspace-content{padding:28px 26px 16px}.workspace-footer{padding:18px 26px}.header-actions{gap:15px}.sidebar{width:200px;padding-left:13px;padding-right:13px}.workspace{margin-left:200px}.brand-word small{display:none}}
-@media(max-width:760px){.sidebar{transform:translateX(-100%);width:240px;padding:26px 18px 0;transition:transform .2s}.sidebar.open{transform:translateX(0)}.workspace{margin-left:0}.workspace-header{height:66px;padding:0 20px}.workspace-content{padding:24px 18px 16px}.workspace-footer{padding:18px;font-size:9px}.breadcrumb-root,.slash,.header-divider{display:none}.breadcrumb{gap:12px}.mobile-menu{display:flex;width:30px;height:30px;border:0;background:none}.header-actions{gap:15px}.connection-label{font-size:10px}.header-icon{display:none}.preview-banner{padding:7px 20px;font-size:10px}.nodes-notice{padding:8px 20px;font-size:10px}}
-
-.sidebar { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.sidebar nav a { color: var(--muted); }
-.header-icon { align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; }
-.header-icon:hover { color: var(--primary); background: var(--lavender); }
-.header-actions { gap: 10px; }
-.drawer-close { position: absolute; right: 14px; top: 26px; }
-.sidebar nav a.active::before { content: ""; position: absolute; left: 0; top: 26%; bottom: 26%; width: 3px; border-radius: 4px; background: var(--primary); }
-.nav-dot { display: none; }
-.workspace-content:focus { outline: none; }
-@media (max-width: 760px) {
-  :global(body:has(.sidebar.open)) { overflow: hidden; }
-  .sidebar { max-width: calc(100vw - 40px); visibility: hidden; }
-  .sidebar.open { visibility: visible; }
-  .sidebar-label.second { margin-top: 22px; }
-  .brand { margin-bottom: 26px; }
-  .header-actions { gap: 4px; }
-  .header-icon { display: inline-flex; width: 32px; height: 36px; }
-  .mobile-menu { width: 36px; height: 36px; }
-  .breadcrumb { min-width: 0; gap: 6px; }
-  .breadcrumb strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .workspace-header { padding: 0 12px; }
-  .header-actions .avatar { margin-left: 2px; }
-  .sidebar-bottom { padding-top: 22px; }
+.app-layout {
+  --sidebar-width: 200px;
+  --workspace-pad: clamp(20px, 2.35vw, 38px);
+  --nav-surface: #192f27;
+  --nav-text: #eaf0e6;
+  --nav-secondary: #aec1b5;
+  --nav-line: #3a4c42;
+  --nav-active: #d4ecb4;
+  --nav-rim: #e6f1d333;
+  display: flex;
+  min-height: 100vh;
 }
-@media (max-width: 380px) { .connection-label { display: none; } }
+html[data-theme="dark"] .app-layout {
+  --nav-surface: #11231c;
+  --nav-line: #34473b;
+  --nav-active: #bedc9c;
+}
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  padding: 0 14px;
+  background: var(--nav-surface);
+  color: var(--nav-text);
+  box-shadow: inset -1px 0 var(--nav-rim);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--nav-line) var(--nav-surface);
+  overscroll-behavior: contain;
+}
+.sidebar > * {
+  flex-shrink: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 9px 22px;
+  color: #f7faf2;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -1.4px;
+  line-height: 1.1;
+}
+.brand > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brand-mark {
+  width: 31px;
+  height: 31px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #223d2e;
+  background: var(--nav-active);
+  border-radius: 9px;
+}
+.sidebar-label {
+  color: var(--nav-secondary);
+  margin: 6px 10px 9px;
+  font-size: 10px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+.sidebar-label.second {
+  margin-top: 23px;
+}
+.sidebar nav {
+  display: grid;
+  gap: 3px;
+}
+.sidebar nav a,
+.help-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 11px;
+  min-height: 36px;
+  color: var(--nav-text);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.sidebar nav a svg,
+.help-link svg {
+  color: var(--nav-secondary);
+  flex: none;
+}
+.sidebar nav a:hover,
+.help-link:hover,
+.help-link.active {
+  background: #ffffff0d;
+  color: white;
+}
+.sidebar nav a.active {
+  border-radius: 10px;
+  background: var(--nav-active);
+  box-shadow: inset 0 1px #f7ffed80, inset 0 0 0 1px #d4eac399, 0 1px 3px #071c1515;
+  color: #1d3828;
+  font-weight: 650;
+}
+.sidebar nav a.active svg {
+  color: inherit;
+}
+.sidebar :is(a, button):focus-visible {
+  outline: 2px solid var(--nav-active);
+  outline-offset: 2px;
+}
+.sidebar-bottom {
+  margin-top: auto;
+  padding-top: 24px;
+}
+.subscription-mini {
+  display: block;
+  color: var(--nav-text);
+  border: 1px solid var(--nav-line);
+  border-radius: 8px;
+  padding: 11px 10px;
+  margin: 0 0 8px;
+  background: #ffffff05;
+}
+.subscription-mini:hover {
+  background: #ffffff0c;
+}
+.subscription-title,
+.quota-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.subscription-title strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.subscription-title svg {
+  color: var(--nav-secondary);
+}
+.quota-line {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 3px;
+  color: var(--nav-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.subscription-title + .quota-line {
+  margin-top: 7px;
+}
+.mini-track {
+  display: block;
+  margin: 10px 0 6px;
+  height: 4px;
+  background: #45574c;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.mini-track i {
+  display: block;
+  height: 100%;
+  background: var(--nav-active);
+  border-radius: inherit;
+}
+.help-link {
+  font-size: 12px;
+}
+.help-link svg:last-child {
+  margin-left: auto;
+}
+.sidebar-account {
+  border-top: 1px solid var(--nav-line);
+  margin-top: 9px;
+  padding: 13px 2px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.account-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  color: var(--nav-text);
+}
+.account-copy {
+  display: grid;
+  min-width: 0;
+}
+.account-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.account-copy small {
+  color: var(--nav-secondary);
+  font-size: 10px;
+}
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+  font-size: 13px;
+  font-weight: 650;
+}
+.account-link .avatar {
+  background: #405949;
+  color: #f1f7e9;
+}
+.drawer-close,
+.logout-button,
+.header-icon,
+.mobile-menu {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.logout-button {
+  width: 30px;
+  height: 34px;
+  color: var(--nav-secondary);
+}
+.drawer-close {
+  position: absolute;
+  top: 21px;
+  right: 13px;
+  width: 32px;
+  height: 32px;
+  color: var(--nav-text);
+}
+.logout-button:hover,
+.drawer-close:hover {
+  background: #ffffff12;
+  color: white;
+}
+.workspace {
+  flex: 1;
+  margin-left: var(--sidebar-width);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workspace-header {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  flex-shrink: 0;
+  margin: 8px var(--workspace-pad);
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 15px;
+}
+.breadcrumb,
+.header-actions {
+  display: flex;
+  align-items: center;
+}
+.breadcrumb {
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+}
+.breadcrumb-root,
+.breadcrumb-chevron {
+  color: var(--muted);
+}
+.breadcrumb strong {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.header-actions {
+  gap: 4px;
+}
+.header-icon,
+.mobile-menu {
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+}
+.header-icon:hover,
+.mobile-menu:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.header-avatar {
+  width: 28px;
+  height: 28px;
+  margin-left: 5px;
+  background: var(--accent-soft);
+  color: var(--primary);
+}
+.header-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border);
+}
+.connection-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 8px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.connection-label i {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.connection-label.online {
+  color: var(--green);
+}
+.connection-label.online i,
+.connection-label.busy i {
+  background: currentColor;
+}
+.connection-label.busy {
+  color: var(--warning);
+}
+.mobile-menu {
+  display: none;
+}
+.workspace-content {
+  width: 100%;
+  max-width: 1540px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 26px var(--workspace-pad) 36px;
+  flex: 1;
+}
+.workspace :deep(:focus-visible) {
+  scroll-margin-block-start: 72px;
+}
+.workspace-content:focus {
+  outline: none;
+}
+.preview-banner,
+.nodes-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px var(--workspace-pad);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.preview-banner {
+  color: var(--muted);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border);
+}
+.preview-banner svg,
+.nodes-notice svg {
+  flex: none;
+}
+.nodes-notice {
+  flex-wrap: wrap;
+  background: var(--accent-soft);
+  color: var(--primary);
+}
+.nodes-notice span {
+  margin-right: auto;
+}
+.nodes-notice .text-button {
+  font-size: 11px;
+}
+.support-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 4px 20px #10271820;
+  font-size: 12px;
+  max-width: calc(100vw - 36px);
+}
+.support-notice small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  max-width: 240px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nav-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: #0b201766;
+}
+@media (max-height: 740px) {
+  .brand {
+    padding-top: 18px;
+    padding-bottom: 18px;
+  }
+  .sidebar-label.second {
+    margin-top: 18px;
+  }
+  .sidebar-bottom {
+    padding-top: 14px;
+  }
+}
+@media (max-width: 760px) {
+  :global(body:has(.sidebar.open)) {
+    overflow: hidden;
+  }
+  .app-layout {
+    --workspace-pad: 16px;
+  }
+  .sidebar {
+    width: 232px;
+    max-width: calc(100vw - 40px);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.16s;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+  .brand {
+    padding-right: 42px;
+  }
+  .workspace {
+    margin-left: 0;
+  }
+  .workspace-header {
+    top: 6px;
+    min-height: 44px;
+    margin: 6px 8px;
+    padding-inline: 7px;
+    border-radius: 13px;
+  }
+  .workspace-content {
+    padding-top: 20px;
+  }
+  .breadcrumb {
+    gap: 5px;
+  }
+  .breadcrumb-root,
+  .breadcrumb-chevron,
+  .header-divider {
+    display: none;
+  }
+  .mobile-menu {
+    display: inline-grid;
+  }
+  .connection-label {
+    font-size: 10px;
+    margin-right: 4px;
+  }
+  .preview-banner {
+    font-size: 10px;
+  }
+}
+@media (max-width: 390px) {
+  .connection-label {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .sidebar {
+    border-inline-end: 1px solid CanvasText;
+  }
+  .sidebar nav a.active {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
 </style>

@@ -54,7 +54,7 @@ onBeforeUnmount(() => support.setViewing(false));
 </script>
 <template>
   <section class="support-page">
-    <div class="support-intro">
+    <div class="page-heading">
       <div>
         <h1>{{ $t('ui.support.supportTitle') }}</h1>
         <p>{{ $t('ui.support.supportIntro') }}</p>
@@ -62,30 +62,20 @@ onBeforeUnmount(() => support.setViewing(false));
       <NButton
         v-if="features.enabled('tickets')"
         secondary
-        round
         @click="router.push({ name: 'tickets' })"
         >{{ $t('ui.support.myTickets') }}</NButton
       >
     </div>
-    <div class="support-layout">
-      <aside class="support-sidebar">
-        <div class="advisor">
-          <div class="advisor-icon">
-            <AppIcon name="headphones" :size="28" />
-          </div>
-          <h3>{{ $t('ui.support.support') }}</h3>
-          <p>{{ $t('ui.support.supportAvailable') }}</p>
-          <span class="availability">{{
-            support.enabled ? $t('ui.support.replyHelp') : $t('ui.support.ticketHelp')
-          }}</span>
-        </div>
-        <div v-if="support.enabled" class="conversations">
-          <label>{{ $t('ui.support.conversations') }}</label
+    <div class="support-layout" :class="{ single: !support.enabled }">
+      <aside v-if="support.enabled" class="support-sidebar">
+        <div class="conversations">
+          <h2>{{ $t('ui.support.conversations') }}</h2
           ><button
             v-for="conversation in support.conversations"
             :key="conversation.id"
             type="button"
             :class="{ active: support.selectedId === conversation.id }"
+            :aria-pressed="support.selectedId === conversation.id"
             @click="support.select(conversation.id)"
           >
             <AppIcon name="chat" :size="17" /><span
@@ -104,19 +94,17 @@ onBeforeUnmount(() => support.setViewing(false));
           >
         </div>
         <div class="support-tips">
-          <label>{{ $t('ui.support.messageTips') }}</label>
+          <h2>{{ $t('ui.support.messageTips') }}</h2>
           <p>{{ $t('ui.support.messageTipsHelp') }}</p>
           <p>{{ $t('ui.support.sensitiveInfo') }}</p>
         </div>
       </aside>
-      <main class="chat-panel">
-        <div class="chat-header">
+      <section class="chat-panel">
+        <div v-if="support.selected" class="chat-header">
           <div class="agent-avatar"><AppIcon name="chat" :size="20" /></div>
           <div>
             <strong>{{
-              support.selected
-                ? $t('ui.support.supportConversation', { value: support.selected.id })
-                : $t('ui.support.stayConnected')
+              $t('ui.support.supportConversation', { value: support.selected.id })
             }}</strong
             ><small>{{
               support.selected?.status === "resolved"
@@ -127,7 +115,8 @@ onBeforeUnmount(() => support.setViewing(false));
             }}</small>
           </div>
           <NButton
-            v-if="support.enabled && support.selected"
+            v-if="support.enabled"
+            :aria-label="t('ui.support.resync')"
             text
             :loading="support.loading"
             @click="support.refresh"
@@ -139,18 +128,14 @@ onBeforeUnmount(() => support.setViewing(false));
           <p>{{ $t('ui.support.connectingSupport') }}</p>
         </div>
         <div v-else-if="!support.enabled" class="chat-empty">
-          <div class="empty-illustration">
-            <div class="bubble-shape">···</div>
-            <div class="small-bubble">♡</div>
-          </div>
+          <AppIcon class="empty-support-icon" name="headphones" :size="28" />
           <h3>{{ $t('ui.support.helpAvailable') }}</h3>
-          <p>
+          <p v-if="features.enabled('tickets')">
             {{ $t('ui.support.chatUnavailable') }}<br />{{ $t('ui.support.ticketFollowup') }}
           </p>
           <NButton
             v-if="features.enabled('tickets')"
             type="primary"
-            round
             @click="router.push({ name: 'tickets' })"
             >{{ $t('ui.support.contactTickets') }} <span class="space-arrow">→</span></NButton
           >
@@ -159,17 +144,13 @@ onBeforeUnmount(() => support.setViewing(false));
           </p>
         </div>
         <div v-else-if="!support.selected" class="chat-empty">
-          <div class="empty-illustration">
-            <div class="bubble-shape">···</div>
-            <div class="small-bubble">♡</div>
-          </div>
+          <AppIcon class="empty-support-icon" name="headphones" :size="28" />
           <h3>{{ $t('ui.support.welcomeMessage') }}</h3>
           <p>
             {{ $t('ui.support.startDescription') }}<br />{{ $t('ui.support.conversationHistory') }}
           </p>
           <NButton
             type="primary"
-            round
             :loading="support.loading"
             @click="support.begin"
             >{{ $t('ui.support.startConversation') }} <span class="space-arrow">→</span></NButton
@@ -177,7 +158,6 @@ onBeforeUnmount(() => support.setViewing(false));
         </div>
         <template v-else
           ><div ref="stream" class="message-stream">
-            <div class="conversation-start">{{ $t('ui.support.conversationStart') }}</div>
             <div
               v-if="!support.currentMessages.length"
               class="conversation-welcome"
@@ -258,7 +238,7 @@ onBeforeUnmount(() => support.setViewing(false));
             >{{ $t('ui.support.resync') }}</NButton
           ></NAlert
         >
-      </main>
+      </section>
     </div>
   </section>
 </template>
@@ -266,77 +246,35 @@ onBeforeUnmount(() => support.setViewing(false));
 .support-page {
   color: var(--text);
 }
-.support-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin: 5px 0 28px;
-}
-.support-intro h1 {
-  font-size: 27px;
-  letter-spacing: -0.6px;
-  font-weight: 650;
-  margin: 11px 0 10px;
-}
-.support-intro p {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0;
-}
+
 .support-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
   gap: 22px;
   min-height: 570px;
 }
+.support-layout.single {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.single .chat-panel {
+  min-height: 330px;
+}
 .support-sidebar {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 24px;
+  border-inline-end: 1px solid var(--border);
   overflow: hidden;
-  padding: 28px 19px;
+  padding: 8px 20px 8px 0;
   display: flex;
   flex-direction: column;
 }
-.advisor {
-  text-align: center;
-}
-.advisor-icon {
-  width: 65px;
-  height: 65px;
-  border-radius: 22px;
-  background: var(--lavender);
-  display: grid;
-  place-items: center;
-  color: var(--primary);
-  margin: 0 auto 15px;
-}
-.advisor h3 {
-  font-size: 17px;
-  margin: 0 0 6px;
-}
-.advisor p {
-  font-size: 11px;
-  color: var(--muted);
-  margin: 0;
-}
-.availability {
-  display: inline-block;
-  font-size: 10px;
-  color: var(--muted);
-  background: var(--surface-soft);
-  border-radius: 6px;
-  margin: 16px 0 26px;
-  padding: 6px 9px;
-}
+
 .conversations {
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
 }
-.conversations label,
-.support-tips label {
-  font-size: 10px;
+.conversations h2,
+.support-tips h2 {
+  font-size: 12px;
   color: var(--muted);
   display: block;
   margin: 0 8px 12px;
@@ -355,7 +293,7 @@ onBeforeUnmount(() => support.setViewing(false));
   cursor: pointer;
 }
 .conversations > button.active {
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
 }
 .conversations > button span {
@@ -374,16 +312,16 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .support-tips {
   margin-top: auto;
-  padding-top: 35px;
+  padding-top: 16px;
 }
 .support-tips p {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
   color: var(--muted);
   margin: 10px 8px;
 }
 .chat-panel {
-  border-radius: 24px;
+  border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;
@@ -404,7 +342,7 @@ onBeforeUnmount(() => support.setViewing(false));
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
 }
 .chat-header strong {
@@ -414,7 +352,7 @@ onBeforeUnmount(() => support.setViewing(false));
 }
 .chat-header small {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 5px;
 }
@@ -433,40 +371,10 @@ onBeforeUnmount(() => support.setViewing(false));
   padding: 38px 25px;
   text-align: center;
 }
-.empty-illustration {
-  width: 125px;
-  height: 103px;
-  position: relative;
-  margin-bottom: 25px;
-}
-.bubble-shape {
-  width: 88px;
-  height: 67px;
-  background: var(--lavender);
-  border-radius: 23px 23px 7px 23px;
+
+.empty-support-icon {
   color: var(--primary);
-  font-size: 43px;
-  line-height: 45px;
-  letter-spacing: 4px;
-  transform: rotate(-8deg);
-  position: absolute;
-  top: 8px;
-  left: 6px;
-  box-shadow: 0 9px 27px #9380bc09;
-}
-.small-bubble {
-  width: 44px;
-  height: 36px;
-  position: absolute;
-  right: 2px;
-  bottom: 5px;
-  background: var(--warning-soft);
-  border: 4px solid var(--surface);
-  color: var(--warning);
-  font-size: 19px;
-  line-height: 31px;
-  border-radius: 14px 14px 14px 4px;
-  transform: rotate(9deg);
+  margin-bottom: 12px;
 }
 .chat-empty h3 {
   font-size: 19px;
@@ -494,12 +402,7 @@ onBeforeUnmount(() => support.setViewing(false));
   overflow: auto;
   padding: 23px;
 }
-.conversation-start {
-  text-align: center;
-  color: var(--muted);
-  font-size: 10px;
-  margin-bottom: 27px;
-}
+
 .conversation-welcome {
   font-size: 12px;
   color: var(--muted);
@@ -517,7 +420,7 @@ onBeforeUnmount(() => support.setViewing(false));
   height: 29px;
   display: grid;
   place-items: center;
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
   border-radius: 10px;
   flex-shrink: 0;
@@ -565,7 +468,7 @@ onBeforeUnmount(() => support.setViewing(false));
   justify-content: center;
 }
 .activity .message-bubble {
-  font-size: 10px;
+  font-size: 12px;
   background: transparent;
   color: var(--muted);
 }
@@ -592,9 +495,9 @@ onBeforeUnmount(() => support.setViewing(false));
   background: transparent;
   font-size: 12px;
 }
-.composer :deep(.n-input__border),
-.composer :deep(.n-input__state-border) {
-  display: none;
+.composer :deep(.n-input:focus-within) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .composer-actions {
   display: flex;
@@ -624,11 +527,15 @@ onBeforeUnmount(() => support.setViewing(false));
     grid-template-columns: 1fr;
   }
   .support-sidebar {
-    display: none;
+    border-inline-end: none;
+    padding: 0;
   }
-  .support-intro h1 {
-    font-size: 23px;
+  .conversations {
+    max-height: 220px;
+    overflow-y: auto;
   }
+  .support-tips { display: none; }
+
   .chat-panel {
     min-height: 560px;
   }

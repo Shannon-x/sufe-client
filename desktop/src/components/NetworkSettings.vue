@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { NSwitch } from "naive-ui";
-import AppIcon from "./AppIcon.vue";
+import UiSwitch from "./UiSwitch.vue";
 import { api } from "@/api";
 import { useConnectionStore } from "@/stores/connection";
 import type { NetworkSettings } from "@/types";
@@ -34,6 +33,7 @@ const { t } = useI18n({
       failed: "无法保存网络设置。",
       readError: "无法读取网络设置。",
       retry: "重试",
+      loading: "正在读取网络设置…",
       invalid: "请输入 1024–65535 的整数，或留空自动分配。",
       invalidDomain: "请输入有效域名，每行一个，最多 64 个。",
     },
@@ -62,6 +62,7 @@ const { t } = useI18n({
       failed: "Could not save network settings.",
       readError: "Could not read network settings.",
       retry: "Retry",
+      loading: "Loading network settings…",
       invalid:
         "Enter a whole number from 1024 to 65535, or leave blank for automatic allocation.",
       invalidDomain: "Enter up to 64 valid domains, one per line.",
@@ -73,6 +74,8 @@ const levels = ["silent", "error", "warning", "info", "debug"] as const;
 const draft = ref<NetworkSettings | null>(null);
 const port = ref("");
 const domains = ref("");
+const portInput = ref<HTMLInputElement | null>(null);
+const domainsInput = ref<HTMLTextAreaElement | null>(null);
 const pending = ref(false);
 const status = ref("");
 const error = ref("");
@@ -90,16 +93,21 @@ async function load() {
     pending.value = false;
   }
 }
-async function save() {
-  if (!draft.value || pending.value) return;
+function clearFeedback() {
   status.value = "";
   error.value = "";
+}
+
+async function save() {
+  if (!draft.value || pending.value) return;
+  clearFeedback();
   const mixed_port = port.value.trim() ? Number(port.value) : null;
   if (
     mixed_port !== null &&
-    (!Number.isInteger(mixed_port) || mixed_port < 1024 || mixed_port > 65535)
+    (!/^\d+$/.test(port.value.trim()) || mixed_port < 1024 || mixed_port > 65535)
   ) {
     error.value = "invalid";
+    portInput.value?.focus();
     return;
   }
   const bypass_domains = [
@@ -120,6 +128,7 @@ async function save() {
     })
   ) {
     error.value = "invalidDomain";
+    domainsInput.value?.focus();
     return;
   }
   pending.value = true;
@@ -139,154 +148,179 @@ async function save() {
 onMounted(load);
 </script>
 <template>
-  <section class="panel network-settings">
-    <h2><AppIcon name="settings" :size="18" />{{ t("title") }}</h2>
-    <form
-      v-if="draft"
-      @submit.prevent="save"
-      @input="
-        status = '';
-        error = '';
-      "
-    >
-      <label class="network-row"
-        ><span>{{ t("port") }}</span>
-        <input
-          v-model="port"
-          type="text"
-          inputmode="numeric"
-          class="field"
-          maxlength="5"
-          :placeholder="t('auto')"
-        />
-      </label>
-      <p v-if="conn.state.kind === 'connected'" class="network-hint">
-        {{ t("activePort", { port: conn.state.mixed_port }) }}
-      </p>
-      <label class="network-row"
-        ><span>{{ t("log") }}</span>
-        <select v-model="draft.log_level" class="field">
-          <option v-for="level in levels" :key="level" :value="level">
-            {{ t(level) }}
-          </option>
-        </select>
-      </label>
-      <p class="network-hint mode-hint">{{ t("modeHelp") }}</p>
+  <section class="network-settings" aria-labelledby="network-settings-title">
+    <h3 id="network-settings-title">{{ t("title") }}</h3>
+    <form v-if="draft" :aria-busy="pending" @submit.prevent="save" @input="clearFeedback">
+      <div class="input-pair">
+        <div>
+          <label for="net-proxy-port">{{ t("port") }}</label>
+          <input
+            id="net-proxy-port"
+            ref="portInput"
+            v-model="port"
+            type="text"
+            inputmode="numeric"
+            class="field data-field"
+            maxlength="5"
+            :disabled="pending"
+            :aria-invalid="error === 'invalid'"
+            :aria-describedby="error === 'invalid' ? 'net-port-error' : conn.state.kind === 'connected' ? 'net-active-port' : undefined"
+            :placeholder="t('auto')"
+          />
+          <p v-if="error === 'invalid'" id="net-port-error" class="field-error" role="alert">
+            {{ t("invalid") }}
+          </p>
+          <p v-else-if="conn.state.kind === 'connected'" id="net-active-port" class="hint">
+            {{ t("activePort", { port: conn.state.mixed_port }) }}
+          </p>
+        </div>
+        <div>
+          <label for="net-log-level">{{ t("log") }}</label>
+          <select id="net-log-level" v-model="draft.log_level" class="field" :disabled="pending" @change="clearFeedback">
+            <option v-for="level in levels" :key="level" :value="level">{{ t(level) }}</option>
+          </select>
+        </div>
+      </div>
+
       <div class="network-row">
         <div>
-          <strong>{{ t("lan") }}</strong>
-          <p class="network-hint">{{ t("lanHelp") }}</p>
+          <span class="field-name">{{ t("lan") }}</span>
+          <p id="net-lan-help" class="hint">{{ t("lanHelp") }}</p>
         </div>
-        <NSwitch
+        <UiSwitch
           :value="conn.mode === 'system_proxy' && draft.allow_lan"
           :aria-label="t('lan')"
-          :disabled="conn.mode !== 'system_proxy'"
-          @update:value="
-            (v) => {
-              if (draft) draft.allow_lan = v;
-              status = '';
-              error = '';
-            }
-          "
+          aria-describedby="net-lan-help net-mode-help"
+          :disabled="pending || conn.mode !== 'system_proxy'"
+          @update:value="(v) => { if (draft) draft.allow_lan = v; clearFeedback(); }"
         />
       </div>
       <div class="network-row">
-        <span>IPv6</span>
-        <NSwitch
+        <span class="field-name">IPv6</span>
+        <UiSwitch
           :value="conn.mode === 'tun' || draft.ipv6"
           aria-label="IPv6"
-          :disabled="conn.mode !== 'system_proxy'"
-          @update:value="
-            (v) => {
-              if (draft) draft.ipv6 = v;
-              status = '';
-              error = '';
-            }
-          "
+          aria-describedby="net-mode-help"
+          :disabled="pending || conn.mode !== 'system_proxy'"
+          @update:value="(v) => { if (draft) draft.ipv6 = v; clearFeedback(); }"
         />
       </div>
-      <label class="domain-label"
-        ><span>{{ t("bypass") }}</span>
+      <div class="bypass">
+        <label for="net-bypass-domains">{{ t("bypass") }}</label>
         <textarea
+          id="net-bypass-domains"
+          ref="domainsInput"
           v-model="domains"
-          class="field"
+          class="field data-field"
           rows="2"
-          :disabled="conn.mode !== 'system_proxy'"
+          :disabled="pending || conn.mode !== 'system_proxy'"
+          :aria-invalid="error === 'invalidDomain'"
+          :aria-describedby="error === 'invalidDomain' ? 'net-domain-error' : 'net-mode-help'"
           :placeholder="t('examples')"
           spellcheck="false"
         />
-      </label>
-      <div class="network-footer">
-        <span aria-live="polite" :class="{ 'err-text': error }">{{
-          t(error || status || "effective")
-        }}</span>
+        <p v-if="error === 'invalidDomain'" id="net-domain-error" class="field-error" role="alert">
+          {{ t("invalidDomain") }}
+        </p>
+        <p id="net-mode-help" class="hint">{{ t("modeHelp") }}</p>
+      </div>
+      <footer class="network-footer">
+        <span role="status" :class="{ 'field-error': error === 'failed', saved: status === 'saved' }">
+          {{ t(error === "failed" ? "failed" : status || "effective") }}
+        </span>
         <button type="submit" class="button" :disabled="pending">
           {{ t(pending ? "saving" : "save") }}
         </button>
-      </div>
+      </footer>
     </form>
-    <div v-else-if="error" role="alert">
+    <div v-else-if="error" role="alert" class="load-error">
       {{ t(error) }}
       <button class="button" @click="load">{{ t("retry") }}</button>
     </div>
+    <p v-else class="hint" role="status">{{ t("loading") }}</p>
   </section>
 </template>
 <style scoped>
 .network-settings {
-  padding: 22px;
+  color: var(--text);
+  min-width: 0;
+  padding-block-start: 18px;
+  border-top: 1px solid var(--border);
 }
-h2 {
-  margin: 0 0 8px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 16px;
+h3 {
+  margin: 0 0 13px;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.input-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin-bottom: 14px;
+}
+label,
+.field-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+label { margin-bottom: 5px; }
+.field {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 13px;
+  background: var(--surface);
+}
+.data-field {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.field[aria-invalid="true"] { border-color: var(--red); }
+textarea.field {
+  resize: vertical;
+  min-height: 60px;
 }
 .network-row,
-.network-footer {
+.network-footer,
+.load-error {
   display: flex;
-  align-items: center;
+  gap: 8px 16px;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
+  align-items: center;
 }
 .network-row {
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+  padding-block: 10px;
 }
-.network-row > span,
-.domain-label > span,
-.network-row strong {
-  font-weight: 600;
-  font-size: 14px;
+.network-row > :first-child { min-width: 0; }
+.network-row > :last-child { flex-shrink: 0; }
+.bypass {
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
 }
-.network-row .field {
-  width: 112px;
-  flex-shrink: 0;
-}
-.network-hint,
+.hint,
+.field-error,
 .network-footer span {
+  margin: 4px 0 0;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.6;
-  margin: 4px 0 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
-.mode-hint {
-  margin-top: 14px;
-}
-.domain-label {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-.domain-label textarea {
-  resize: vertical;
-  min-height: 52px;
-}
+.field-error,
+.network-footer .field-error { color: var(--red); }
+.network-footer .saved { color: var(--green); }
 .network-footer {
   flex-wrap: wrap;
-  padding-bottom: 0;
+  border-top: 1px solid var(--border);
+  padding-block-start: 12px;
 }
-.network-footer .err-text {
-  color: var(--danger, #b94141);
+.network-footer span { margin: 0; }
+.network-footer .button { min-height: 32px; padding: 5px 10px; font-size: 12px; }
+@media (max-width: 420px) {
+  .input-pair { gap: 10px; }
 }
 </style>

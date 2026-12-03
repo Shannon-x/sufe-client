@@ -1,13 +1,12 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
   NAlert,
   NButton,
-  NCard,
   NCheckbox,
-  NDivider,
   NForm,
   NFormItem,
   NH1,
@@ -15,8 +14,6 @@ import {
   NInput,
   NInputGroup,
   NSpace,
-  NText,
-  useMessage,
   type FormInst,
   type FormRules,
 } from "naive-ui";
@@ -31,7 +28,7 @@ const { t } = useI18n();
 const router = useRouter();
 const auth = useAuthStore();
 const site = useSiteStore();
-const message = useMessage();
+
 
 const formRef = ref<FormInst | null>(null);
 const captchaRef = ref<InstanceType<typeof CaptchaWidget> | null>(null);
@@ -228,143 +225,120 @@ async function onSubmit() {
 
 <template>
   <div class="auth-shell">
-    <NCard class="auth-card" :bordered="false" size="large">
-      <div class="auth-head">
-        <NImage
-          v-if="siteConfig?.logo"
-          :src="siteConfig.logo"
-          width="56"
-          height="56"
-          preview-disabled
-          object-fit="contain"
+    <div class="auth-head">
+      <NImage
+        v-if="siteConfig?.logo"
+        :src="siteConfig.logo"
+        width="56"
+        height="56"
+        preview-disabled
+        object-fit="contain"
+      />
+      <NH1 class="brand">{{ t("register.heading") }}</NH1>
+    </div>
+    <NAlert v-if="allowedSuffixes.length" type="info" :show-icon="true" class="suffix-alert">
+      {{ t("register.suffixHint", { suffixes: allowedSuffixes.join(", ") }) }}
+    </NAlert>
+    <NForm
+      ref="formRef"
+      @submit.prevent="onSubmit"
+      :model="model"
+      :rules="rules"
+      label-placement="top"
+      require-mark-placement="right-hanging"
+      size="large"
+    >
+      <NFormItem :label="t('register.emailLabel')" path="email">
+        <NInput
+          v-model:value="model.email"
+          :input-props="{
+            autocomplete: 'email',
+            inputmode: 'email',
+            'aria-label': t('register.emailLabel'),
+          }"
+          placeholder="user@example.com"
+          clearable
         />
-        <NH1 class="brand">{{ t("register.heading") }}</NH1>
-        <NText depth="3">{{ t("register.tagline") }}</NText>
-      </div>
-      <NDivider />
-      <NAlert
-        v-if="allowedSuffixes.length"
-        type="info"
-        :show-icon="true"
-        class="suffix-alert"
-      >
-        {{ t("register.suffixHint", { suffixes: allowedSuffixes.join(", ") }) }}
-      </NAlert>
-      <NForm
-        ref="formRef"
-        :model="model"
-        :rules="rules"
-        label-placement="top"
-        require-mark-placement="right-hanging"
-        size="large"
-      >
-        <NFormItem :label="t('register.emailLabel')" path="email">
-          <NInput v-model:value="model.email" placeholder="user@example.com" clearable />
-        </NFormItem>
-        <NFormItem
-          v-if="requiresEmailVerify"
-          :label="t('register.codeLabel')"
-          path="emailCode"
-        >
-          <NInputGroup>
-            <NInput v-model:value="model.emailCode" placeholder="123456" />
-            <NButton
-              :disabled="codeCountdown > 0 || sendingCode"
-              :loading="sendingCode"
-              @click="onSendCode"
-            >
-              {{
-                codeCountdown > 0
-                  ? t("register.codeResend", { sec: codeCountdown })
-                  : t("register.codeSend")
-              }}
-            </NButton>
-          </NInputGroup>
-        </NFormItem>
-        <NFormItem :label="t('register.passwordLabel')" path="password">
+      </NFormItem>
+      <NFormItem v-if="requiresEmailVerify" :label="t('register.codeLabel')" path="emailCode">
+        <NInputGroup>
           <NInput
-            v-model:value="model.password"
-            type="password"
-            show-password-on="mousedown"
+            v-model:value="model.emailCode"
+            :input-props="{ autocomplete: 'one-time-code', 'aria-label': t('register.codeLabel') }"
+            placeholder="123456"
           />
-        </NFormItem>
-        <NFormItem
-          :label="t('register.passwordConfirmLabel')"
-          path="passwordConfirm"
-        >
-          <NInput
-            v-model:value="model.passwordConfirm"
-            type="password"
-            show-password-on="mousedown"
-          />
-        </NFormItem>
-        <NFormItem
-          v-if="requiresInvite"
-          :label="t('register.inviteLabel')"
-          path="inviteCode"
-        >
-          <NInput v-model:value="model.inviteCode" placeholder="ABCDEF" />
-        </NFormItem>
-        <CaptchaWidget
-          v-if="siteConfig"
-          ref="captchaRef"
-          :site-config="siteConfig"
-          @token="(v: string) => (captchaToken = v)"
-          @error="captchaToken = null"
-        />
-        <NFormItem v-if="tosUrl" :show-label="false">
-          <NCheckbox v-model:checked="model.agreeTos">
-            <i18n-t keypath="register.tosLabel" tag="span">
-              <template #link>
-                <NButton text size="small" @click.prevent="openTos">
-                  {{ t("register.tosLink") }}
-                </NButton>
-              </template>
-            </i18n-t>
-          </NCheckbox>
-        </NFormItem>
-        <NSpace vertical>
           <NButton
-            type="primary"
-            block
-            :loading="submitting"
-            @click="onSubmit"
+            :disabled="codeCountdown > 0 || sendingCode"
+            :loading="sendingCode"
+            @click="onSendCode"
           >
-            {{ submitting ? t("register.submitting") : t("register.submit") }}
+            {{
+              codeCountdown > 0
+                ? t("register.codeResend", { sec: codeCountdown })
+                : t("register.codeSend")
+            }}
           </NButton>
-          <NSpace justify="end">
-            <NButton text size="small" @click="router.push('/login')">
-              {{ t("register.backToLogin") }}
-            </NButton>
-          </NSpace>
+        </NInputGroup>
+      </NFormItem>
+      <NFormItem :label="t('register.passwordLabel')" path="password">
+        <NInput
+          v-model:value="model.password"
+          :input-props="{ autocomplete: 'new-password', 'aria-label': t('register.passwordLabel') }"
+          type="password"
+          show-password-on="mousedown"
+        />
+      </NFormItem>
+      <NFormItem :label="t('register.passwordConfirmLabel')" path="passwordConfirm">
+        <NInput
+          v-model:value="model.passwordConfirm"
+          :input-props="{
+            autocomplete: 'new-password',
+            'aria-label': t('register.passwordConfirmLabel'),
+          }"
+          type="password"
+          show-password-on="mousedown"
+        />
+      </NFormItem>
+      <NFormItem v-if="requiresInvite" :label="t('register.inviteLabel')" path="inviteCode">
+        <NInput
+          v-model:value="model.inviteCode"
+          :input-props="{ autocomplete: 'off', 'aria-label': t('register.inviteLabel') }"
+          placeholder="ABCDEF"
+        />
+      </NFormItem>
+      <CaptchaWidget
+        v-if="siteConfig"
+        ref="captchaRef"
+        :site-config="siteConfig"
+        @token="(v: string) => (captchaToken = v)"
+        @error="captchaToken = null"
+      />
+      <NFormItem v-if="tosUrl" :show-label="false">
+        <NCheckbox v-model:checked="model.agreeTos">
+          <i18n-t keypath="register.tosLabel" tag="span">
+            <template #link>
+              <NButton text size="small" @click.prevent="openTos">
+                {{ t("register.tosLink") }}
+              </NButton>
+            </template>
+          </i18n-t>
+        </NCheckbox>
+      </NFormItem>
+      <NSpace vertical>
+        <NButton type="primary" block :loading="submitting" attr-type="submit">
+          {{ submitting ? t("register.submitting") : t("register.submit") }}
+        </NButton>
+        <NSpace justify="end">
+          <NButton text size="small" @click="router.push('/login')">
+            {{ t("register.backToLogin") }}
+          </NButton>
         </NSpace>
-      </NForm>
-    </NCard>
+      </NSpace>
+    </NForm>
   </div>
 </template>
 
 <style scoped>
-.auth-shell {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: linear-gradient(160deg, #0f172a 0%, #1e293b 50%, #0f766e 100%);
-}
-.auth-card {
-  width: 100%;
-  max-width: 460px;
-  border-radius: 18px;
-  backdrop-filter: blur(20px);
-}
-.auth-head {
-  text-align: center;
-}
-.brand {
-  margin: 0 0 4px;
-  letter-spacing: 0.04em;
-}
 .suffix-alert {
   margin-bottom: 12px;
 }

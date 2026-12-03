@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { NPopconfirm, useMessage } from 'naive-ui';
+import { NPopconfirm } from 'naive-ui';
 import AppIcon from '@/components/AppIcon.vue';
 import TrafficChart from '@/components/TrafficChart.vue';
 import { api } from '@/api';
@@ -12,7 +13,7 @@ import { formatError } from '@/utils/error';
 import { bytes, duration } from '@/utils/format';
 
 const { t } = useI18n({ messages: monitorMessages, useScope: 'local' });
-const message = useMessage();
+
 const conn = useConnectionStore();
 const items = ref<ConnectionItem[]>([]);
 const search = ref('');
@@ -112,17 +113,18 @@ function age(start: string) {
 .toolbar, .search { display: flex; align-items: center; gap: 10px; }
 .toolbar { flex-wrap: wrap; }
 .toolbar h2 { margin: 0 auto 0 0; }
-.toolbar small { color: var(--muted); font-weight: 500; }
-.search { padding: 8px 12px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); max-width: 100%; }
+.toolbar small { margin-inline-start: 6px; color: var(--muted); font: 500 12px var(--mono); }
+.search { padding: 8px 12px; background: var(--surface-soft); border: 1px solid var(--control-border); border-radius: 6px; color: var(--muted); max-width: 100%; }
 .search:focus-within { outline: 2px solid var(--primary); }
 .search input { width: 15em; min-width: 0; border: 0; outline: none; color: var(--text); background: transparent; }
 .rows { overflow: auto; margin-top: 18px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 11px 8px; border-bottom: 1px solid var(--border); text-align: start; font-size: 12px; }
 th, td small { color: var(--muted); }
+th { background: var(--surface-soft); }
 td { max-width: 19em; overflow-wrap: anywhere; }
 td small { display: block; }
-td:nth-last-child(2), td:nth-last-child(3) { white-space: nowrap; }
+td:nth-last-child(2), td:nth-last-child(3) { white-space: nowrap; font-family: var(--mono); }
 @media (max-width: 620px) {
   .search { order: 1; width: 100%; }
   .search input { flex: 1; }

@@ -73,7 +73,7 @@ const latest = computed(
         v-if="downPoints"
         :points="downPoints"
         fill="none"
-        stroke="#5b9bff"
+        class="down-line"
         stroke-width="2"
         vector-effect="non-scaling-stroke"
       />
@@ -81,7 +81,7 @@ const latest = computed(
         v-if="upPoints"
         :points="upPoints"
         fill="none"
-        stroke="#52c08a"
+        class="up-line" stroke-dasharray="4 3"
         stroke-width="2"
         vector-effect="non-scaling-stroke"
       />
@@ -91,39 +91,23 @@ const latest = computed(
 
 <style scoped>
 .traffic-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  --down-stroke: #117750;
+  --up-stroke: #90602f;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
-.legend {
-  display: flex;
-  gap: 16px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--n-text-color-3, #c9c2dd);
-}
-.item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.dot.up {
-  background: #52c08a;
-}
-.dot.down {
-  background: #5b9bff;
-}
+[data-theme="dark"] .traffic-chart { --down-stroke: #5bd5a0; --up-stroke: #ddb276; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font: 11px/1.6 ui-monospace, monospace; color: var(--muted); }
+.item { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 13px; border-top: 2px solid var(--down-stroke); }
+.dot.up { border-top: 2px dashed var(--up-stroke); }
+.down-line { stroke: var(--down-stroke); }
+.up-line { stroke: var(--up-stroke); }
 .canvas {
-  width: 100%;
-  height: v-bind('viewH + "px"');
-  display: block;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  display: block; width: 100%; height: v-bind('viewH + "px"');
+  border-bottom: 1px solid var(--border);
+  background-image: linear-gradient(to top, var(--border) 1px, transparent 1px), linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-size: 100% 33.333%, 25% 100%;
 }
 </style>

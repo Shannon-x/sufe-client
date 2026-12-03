@@ -14,7 +14,9 @@ const { t } = useI18n({
       action: "检测当前网络",
       working: "检测中…",
       refresh: "重新检测",
-      hint: "检测出口 IP、地区，以及常用服务首页的 HTTP 响应。",
+      region: "出口地区",
+      services: "服务可用性",
+      empty: "未返回服务检测结果。",
       exit: "出口 IP",
       pending: "正在查询…",
       unavailable: "未收到响应",
@@ -32,7 +34,9 @@ const { t } = useI18n({
       action: "Check current network",
       working: "Checking…",
       refresh: "Check again",
-      hint: "Check your exit IP, region and HTTP responses from common services.",
+      region: "Exit region",
+      services: "Service availability",
+      empty: "No service results returned.",
       exit: "Exit IP",
       pending: "Checking…",
       unavailable: "No response",
@@ -116,118 +120,158 @@ function serviceStatus(status: number | null) {
 }
 </script>
 <template>
-  <section
-    class="panel network-diagnostics"
-    aria-labelledby="network-diag-title"
-  >
-    <div class="diagnostic-header">
-      <div>
-        <h2 id="network-diag-title">
-          <AppIcon name="activity" :size="18" />{{ t("title") }}
-        </h2>
-        <p>{{ t("hint") }}</p>
+  <section class="network-diagnostics panel" aria-labelledby="network-diag-title">
+    <header class="diagnostic-header">
+      <div class="diagnostic-heading">
+        <h2 id="network-diag-title">{{ t("title") }}</h2>
+        <span class="route-status">
+          <i :class="{ active: conn.isConnected }" aria-hidden="true"></i>
+          {{ t(conn.isConnected ? "via" : "local") }}
+        </span>
       </div>
-      <button
-        class="button small"
-        :disabled="conn.isBusy || serviceBusy"
-        @click="run"
-      >
-        <AppIcon name="refresh" :size="15" />{{
-          t(serviceBusy ? "working" : checked ? "refresh" : "action")
-        }}
+      <button class="button diagnostic-action" :disabled="conn.isBusy || serviceBusy" @click="run">
+        <AppIcon name="activity" :size="16" />
+        {{ t(serviceBusy ? "working" : checked ? "refresh" : "action") }}
       </button>
-    </div>
-    <div class="results" aria-live="polite">
-      <div class="exit">
-        <span
-          >{{ t("exit") }} · {{ t(conn.isConnected ? "via" : "local") }}</span
-        >
-        <strong>{{
-          location?.ip ||
-          t(locationBusy || conn.isBusy ? "pending" : "unavailable")
-        }}</strong>
-        <span v-if="location">{{
-          [location.country, location.city].filter(Boolean).join(" · ")
-        }}</span>
+    </header>
+
+    <dl class="exit-data" aria-live="polite" :aria-busy="locationBusy || conn.isBusy">
+      <div>
+        <dt>{{ t("exit") }}</dt>
+        <dd :class="{ address: location?.ip }">
+          {{ location?.ip || t(locationBusy || conn.isBusy ? "pending" : "unavailable") }}
+        </dd>
       </div>
-      <ul v-if="services.length">
-        <li v-for="service in services" :key="service.name">
-          <strong>{{ service.name }}</strong>
-          <span
-            >{{ t(serviceStatus(service.status))
-            }}<template v-if="service.status">
-              · {{ service.status }}</template
-            ></span
-          >
-        </li>
-      </ul>
-      <p v-else-if="checked">{{ t(serviceFailed ? "failed" : "pending") }}</p>
-      <p v-if="checked" class="caveat">{{ t("caveat") }}</p>
+      <div>
+        <dt>{{ t("region") }}</dt>
+        <dd>{{ [location?.country, location?.city].filter(Boolean).join(" · ") || "—" }}</dd>
+      </div>
+    </dl>
+
+    <div v-if="checked" class="service-results" aria-live="polite" :aria-busy="serviceBusy">
+      <h3>{{ t("services") }}</h3>
+      <dl v-if="services.length" class="service-list">
+        <div v-for="service in services" :key="service.name">
+          <dt>{{ service.name }}</dt>
+          <dd :class="serviceStatus(service.status)">
+            <i aria-hidden="true"></i>
+            <span>{{ t(serviceStatus(service.status)) }}<template v-if="service.status"> · <span class="http-code">{{ service.status }}</span></template></span>
+          </dd>
+        </div>
+      </dl>
+      <p v-else>{{ t(serviceBusy ? "pending" : serviceFailed ? "failed" : "empty") }}</p>
+      <p v-if="services.length" class="result-note">{{ t("caveat") }}</p>
     </div>
   </section>
 </template>
 <style scoped>
 .network-diagnostics {
-  padding: 20px;
   min-width: 0;
+  padding: 0;
+}
+.diagnostic-header,
+.diagnostic-heading,
+.route-status,
+.service-list dd {
+  display: flex;
+  align-items: center;
 }
 .diagnostic-header {
-  display: flex;
-  align-items: center;
+  padding: 15px 20px;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px 16px;
+  border-bottom: 1px solid var(--border);
 }
-h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
+.diagnostic-heading {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+h2,
+h3,
+p,
+dl,
+dd {
   margin: 0;
 }
-p,
-.exit span,
-li span {
+h2 {
+  font-size: 16px;
+  line-height: 1.3;
+}
+.route-status,
+dt,
+.result-note {
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.6;
-  margin: 5px 0 0;
 }
-.results {
-  margin-top: 16px;
-  padding-top: 14px;
+.route-status,
+.service-list dd {
+  gap: 6px;
+}
+.route-status i,
+.service-list i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.route-status i { background: transparent; border: 1px solid currentColor; }
+.route-status i.active { background: var(--green); border-color: var(--green); }
+.diagnostic-action {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 5px 10px;
+}
+.exit-data,
+.service-results {
+  padding: 16px 20px;
+}
+.exit-data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px 24px;
+}
+.exit-data dd {
+  margin-top: 3px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.address,
+.http-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.exit-data .address { font-size: 18px; }
+.service-results {
   border-top: 1px solid var(--border);
 }
-.exit {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.exit strong {
-  font:
-    600 16px ui-monospace,
-    monospace;
-  overflow-wrap: anywhere;
-}
-ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: 10px;
-  padding: 0;
-  list-style: none;
-  margin: 14px 0 0;
-}
-li {
-  display: grid;
-  gap: 2px;
-  border-left: 2px solid var(--border);
-  padding-left: 10px;
-}
-li strong {
+h3 {
   font-size: 13px;
 }
-.caveat {
-  margin-top: 14px;
+.service-list {
+  margin: 5px 0;
+}
+.service-list > div {
+  padding: 6px 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.service-list > div:last-child { border: 0; }
+.service-list dt { color: var(--text); font-weight: 550; }
+.service-list dd { font-size: 12px; color: var(--muted); }
+.service-list .allowed { color: var(--green); }
+.service-list .denied { color: var(--warning); }
+.service-list .fault { color: var(--red); }
+.result-note { line-height: 1.55; }
+@media (max-width: 600px) {
+  .diagnostic-header,
+  .exit-data,
+  .service-results { padding: 12px 14px; }
+  .exit-data { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 }
 </style>

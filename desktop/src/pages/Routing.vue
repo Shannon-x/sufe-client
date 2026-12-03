@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { computed, onMounted, ref } from "vue";
-import { useMessage, NModal, NSwitch } from "naive-ui";
+import NSwitch from "@/components/UiSwitch.vue";
+import { NModal } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import AppIcon from "@/components/AppIcon.vue";
 import { invoke } from "@/platform";
@@ -16,7 +18,6 @@ interface CustomRule {
   enabled: boolean;
 }
 const conn = useConnectionStore(),
-  message = useMessage(),
   { t } = useI18n();
 const custom = ref<CustomRule[]>([]),
   system = ref<RuleItem[]>([]),
@@ -163,7 +164,6 @@ onMounted(load);
       </button>
     </div>
     <section class="rules-intro">
-      <span class="intro-icon"><AppIcon name="rules" :size="26" /></span>
       <div>
         <strong>{{ $t('ui.routing.ruleOrder') }}</strong>
         <p>
@@ -190,9 +190,11 @@ onMounted(load);
     <section class="panel rules-panel">
       <div class="rules-toolbar">
         <div class="rules-tabs">
-          <button :class="{ active: tab === 'custom' }" @click="tab = 'custom'">
+          <button :aria-pressed="tab === 'custom'"
+            :class="{ active: tab === 'custom' }" @click="tab = 'custom'">
             {{ $t('ui.routing.customRules') }} <span>{{ custom.length }}</span></button
           ><button
+            :aria-pressed="tab === 'system'"
             :class="{ active: tab === 'system' }"
             @click="tab = 'system'"
           >
@@ -343,23 +345,11 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 18px;
-  background: var(--lavender);
-  padding: 23px 25px;
-  border: 1px solid #a891ee20;
-  border-radius: 16px;
+  border-inline-start: 3px solid var(--primary);
+  padding: 4px 16px;
   margin-bottom: 24px;
 }
-.intro-icon {
-  width: 51px;
-  height: 51px;
-  border-radius: 15px;
-  background: var(--surface);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--primary);
-  flex-shrink: 0;
-}
+
 .rules-intro strong {
   font-size: 14px;
   font-weight: 550;
@@ -401,7 +391,7 @@ onMounted(load);
   font-weight: 550;
 }
 .rules-tabs span {
-  background: var(--lavender);
+  background: var(--green-soft);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 10px;
@@ -412,6 +402,10 @@ onMounted(load);
   align-items: center;
   gap: 7px;
   color: var(--muted);
+}
+.rules-search:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
 }
 .rules-search input {
   width: 175px;
@@ -425,12 +419,7 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 78px;
-  height: 78px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  color: #b6a8d9;
+  color: var(--primary);
 }
 .empty-state {
   padding: 65px 16px;
@@ -464,7 +453,7 @@ onMounted(load);
   width: 34px;
   height: 34px;
   background: var(--surface-soft);
-  color: #a69aba;
+  color: var(--muted);
   border-radius: 10px;
   display: flex;
   align-items: center;
@@ -489,7 +478,7 @@ onMounted(load);
   font-size: 10px;
   border-radius: 5px;
   padding: 4px 9px;
-  background: var(--lavender);
+  background: var(--green-soft);
   color: var(--primary);
 }
 .target-tag.direct {
@@ -497,7 +486,7 @@ onMounted(load);
   color: var(--green);
 }
 .target-tag.reject {
-  background: #ef9aab18;
+  background: var(--surface-soft);
   color: var(--red);
 }
 .delete-rule {
@@ -579,7 +568,7 @@ onMounted(load);
     gap: 10px;
   }
   .rules-intro {
-    padding: 20px;
+    padding: 4px 12px;
   }
   .rules-panel {
     padding: 0 18px;
@@ -590,10 +579,7 @@ onMounted(load);
     align-items: flex-start;
     gap: 12px;
   }
-  .intro-icon {
-    width: 40px;
-    height: 40px;
-  }
+
   .rules-intro strong {
     font-size: 12px;
   }
@@ -609,14 +595,14 @@ onMounted(load);
     font-size: 11px;
   }
   .target-tag {
-    font-size: 9px;
+    font-size: 11px;
     padding: 3px 6px;
   }
   .rule-row {
     gap: 9px;
   }
   .rule-footnote {
-    font-size: 9px;
+    font-size: 11px;
     align-items: flex-start;
   }
   .rule-footnote svg {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { toast as message } from 'vue-sonner';
 import { onMounted, onUnmounted, ref, computed, watch } from "vue";
-import { useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import AppIcon from "@/components/AppIcon.vue";
@@ -17,7 +17,6 @@ import { money, bytes } from "@/utils/format";
 import { isDesktop } from "@/platform";
 const auth = useAuthStore(),
   features = useFeaturesStore(),
-  message = useMessage(),
   { t, locale } = useI18n();
 const code = ref(""),
   busy = ref(false),
@@ -191,47 +190,44 @@ onMounted(() => {
         <AppIcon name="refresh" :size="15" />{{ $t('ui.account.refreshAccount') }}
       </button>
     </div>
-    <section class="panel account-profile">
-      <span class="profile-avatar">{{
-        auth.session?.email[0]?.toUpperCase()
-      }}</span>
-      <div>
-        <h2>{{ auth.session?.email }}</h2>
-        <span class="badge"
-          ><AppIcon name="shield" :size="12" />{{
-            auth.subscribe?.plan_id ? $t('ui.account.subscriber') : $t('ui.account.welcome')
-          }}</span
-        >
+    <section class="panel account-summary">
+      <div class="account-profile">
+        <span class="profile-avatar">{{
+          auth.session?.email[0]?.toUpperCase()
+        }}</span>
+        <div>
+          <h2>{{ auth.session?.email }}</h2>
+          <span class="badge"
+            ><AppIcon name="shield" :size="12" />{{
+              auth.subscribe?.plan_id ? $t('ui.account.subscriber') : $t('ui.account.welcome')
+            }}</span
+          >
+        </div>
+        <RouterLink v-if="features.enabled('purchase')" to="/plans" class="button soft"
+          >{{ $t('ui.account.manageSubscription') }}<AppIcon name="arrow" :size="15"
+        /></RouterLink>
       </div>
-      <RouterLink v-if="features.enabled('purchase')" to="/plans" class="button soft"
-        >{{ $t('ui.account.manageSubscription') }}<AppIcon name="arrow" :size="15"
-      /></RouterLink>
+      <div class="balance-grid">
+        <section class="balance">
+          <div>
+            <p>{{ $t('ui.account.balance') }}</p>
+            <h2>{{ money(auth.userInfo?.balance || 0) }}</h2>
+            <small>{{ $t('ui.account.balanceHelp') }}</small>
+          </div>
+        </section>
+        <section class="balance">
+          <div>
+            <p>{{ $t('ui.account.commission') }}</p>
+            <h2>{{ money(auth.userInfo?.commission_balance || 0) }}</h2>
+            <small>{{ $t('ui.account.commissionHelp') }}</small>
+          </div>
+        </section>
+      </div>
     </section>
-    <div class="balance-grid">
-      <section class="panel balance">
-        <span class="balance-icon"><AppIcon name="wallet" :size="23" /></span>
-        <div>
-          <p>{{ $t('ui.account.balance') }}</p>
-          <h2>{{ money(auth.userInfo?.balance || 0) }}</h2>
-          <small>{{ $t('ui.account.balanceHelp') }}</small>
-        </div>
-      </section>
-      <section class="panel balance">
-        <span class="balance-icon green"
-          ><AppIcon name="gift" :size="23"
-        /></span>
-        <div>
-          <p>{{ $t('ui.account.commission') }}</p>
-          <h2>{{ money(auth.userInfo?.commission_balance || 0) }}</h2>
-          <small>{{ $t('ui.account.commissionHelp') }}</small>
-        </div>
-      </section>
-    </div>
     <div class="benefit-grid">
       <section v-if="features.enabled('gift_card')" class="panel">
         <div class="section-title">
           <h2>{{ $t('ui.account.redeemGift') }}</h2>
-          <span class="badge">{{ $t('ui.account.giftCard') }}</span>
         </div>
         <p class="benefit-description">
           {{ $t('ui.account.giftInstructions') }}
@@ -308,7 +304,6 @@ onMounted(() => {
       <section v-if="features.enabled('invite')" class="panel">
         <div class="section-title">
           <h2>{{ $t('ui.account.referrals') }}</h2>
-          <span class="badge">{{ $t('ui.account.inviteFriends') }}</span>
         </div>
         <p class="benefit-description">
           {{ $t('ui.account.inviteHelp') }}
@@ -366,11 +361,14 @@ onMounted(() => {
   </div>
 </template>
 <style scoped>
+.account-summary {
+  margin-bottom: 20px;
+}
 .account-profile {
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 28px;
+  padding-bottom: 20px;
 }
 .profile-avatar {
   width: 68px;
@@ -379,8 +377,8 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   font-size: 30px;
-  border-radius: 20px;
-  background: var(--lavender);
+  border-radius: 12px;
+  background: var(--accent-soft);
   color: var(--primary);
 }
 .account-profile h2 {
@@ -396,27 +394,15 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  margin: 20px 0;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
 }
 .balance {
   display: flex;
   align-items: center;
   gap: 20px;
 }
-.balance-icon {
-  width: 50px;
-  height: 50px;
-  border-radius: 15px;
-  background: var(--lavender);
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.balance-icon.green {
-  background: var(--green-soft);
-  color: var(--green);
-}
+
 .balance p {
   font-size: 11px;
   color: var(--muted);
@@ -428,7 +414,7 @@ onMounted(() => {
   letter-spacing: -0.9px;
 }
 .balance small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
 }
 .benefit-grid {
@@ -459,7 +445,7 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   margin: 14px 0 22px;
 }
 .history-title {
@@ -486,7 +472,7 @@ onMounted(() => {
   gap: 7px;
 }
 .history-row small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
 }
 .invite-stats {
@@ -511,24 +497,24 @@ onMounted(() => {
 }
 .invite-stats span {
   display: block;
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
   margin-top: 4px;
 }
 .invite-stats small {
-  font-size: 10px;
+  font-size: 12px;
 }
 .invite-code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--lavender);
+  background: var(--green-soft);
   padding: 15px 18px;
   border-radius: 10px;
   margin-top: 10px;
 }
 .invite-code small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
   display: block;
   margin-bottom: 5px;
@@ -577,7 +563,7 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
   .account-profile {
-    padding: 22px;
+    padding-bottom: 18px;
   }
 }
 @media (max-width: 560px) {
@@ -601,23 +587,12 @@ onMounted(() => {
     gap: 12px;
   }
   .balance {
-    padding: 18px 14px;
+    padding: 0;
     gap: 10px;
   }
-  .balance-icon {
-    width: 33px;
-    height: 38px;
-    border-radius: 10px;
-    flex-shrink: 0;
-  }
+
   .balance h2 {
     font-size: 22px;
-  }
-  .balance small {
-    font-size: 8px;
-  }
-  .balance-icon svg {
-    width: 18px;
   }
   .redeem-form {
     gap: 7px;

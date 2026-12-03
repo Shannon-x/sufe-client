@@ -1,340 +1,255 @@
 <script setup lang="ts">
+import { ref } from "vue";
+import GlassRefraction from "./GlassRefraction.vue";
+import { useI18n } from "vue-i18n";
 import LocaleSelect from "./LocaleSelect.vue";
 import AppIcon from "./AppIcon.vue";
 import { useFeaturesStore } from "@/stores/features";
+import { useThemeStore } from "@/stores/theme";
 import { isDesktop, isPreview } from "@/platform";
-import { useI18n } from 'vue-i18n';
+const contours = ref<SVGGElement | null>(null);
+const bands = [
+  { x: -15, y: -43, fill: 'var(--contour-shore)' },
+  { x: -8, y: -23, fill: 'var(--contour-shore)' },
+  { x: 0, y: 0, fill: 'var(--contour-sand)' },
+  { x: 4, y: 18, fill: 'var(--contour-sand)' },
+  { x: 11, y: 45, fill: 'var(--contour-land)' },
+  { x: 18, y: 85, fill: 'var(--contour-land)' },
+  { x: 31, y: 141, fill: 'var(--contour-deep)' },
+];
 const { t } = useI18n();
 const features = useFeaturesStore();
+const theme = useThemeStore();
 const development = import.meta.env.DEV;
 </script>
+
 <template>
   <div class="auth-layout">
-    <header class="auth-header">
-      <RouterLink to="/login"
-        ><span class="brand-symbol"
-          ><AppIcon name="lightning" :size="23" /></span
-        ><span class="brand-word"
-          >{{ features.config?.brand_name || "Sufe" }}</span
-        ></RouterLink
-      >
+    <svg class="atlas-contours" viewBox="0 0 1280 850" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <path id="auth-shoreline" d="M-340 680 C-150 530 42 654 172 577 S342 394 478 434 S650 557 785 427 S907 239 1094 272 S1343 179 1590 39 L1740 1350 H-390 Z" />
+      </defs>
+      <g id="auth-contour-field" ref="contours">
+        <rect width="1280" height="850" fill="var(--contour-water)" />
+        <use v-for="band in bands" :key="band.y" href="#auth-shoreline"
+          :transform="`translate(${band.x}, ${band.y})`" :fill="band.fill" stroke="var(--contour-ink)" stroke-width="1" />
+      </g>
+    </svg>
+    <header class="auth-toolbar">
       <LocaleSelect />
+      <button
+        class="appearance"
+        :aria-label="t(theme.dark ? 'workspace.lightTheme' : 'workspace.darkTheme')"
+        :title="t(theme.dark ? 'workspace.lightTheme' : 'workspace.darkTheme')"
+        @click="theme.toggle"
+      >
+        <AppIcon :name="theme.dark ? 'sun' : 'moon'" :size="18" />
+      </button>
     </header>
-    <div class="auth-body">
-      <section class="auth-story">
-        <h2>{{ t('workspace.signInTitle') }}</h2>
-        <p>{{ t('workspace.signInDescription') }}</p>
-        <div class="orbit-art" aria-hidden="true">
-          <div class="orbit o1" />
-          <div class="orbit o2" />
-          <div class="orbit o3" />
-          <div class="orbital-core">
-            <svg viewBox="0 0 160 160">
-              <defs>
-                <linearGradient id="globe-color" x2="1" y2="1">
-                  <stop stop-color="#f9f8ff" />
-                  <stop offset="1" stop-color="#d8ceef" />
-                </linearGradient>
-              </defs>
-              <circle
-                cx="80"
-                cy="80"
-                r="70"
-                fill="url(#globe-color)"
-                stroke="#fff"
-                stroke-width="2"
-              />
-              <g stroke="#b4a1d6" fill="none" opacity=".65" stroke-width="1">
-                <ellipse cx="80" cy="80" rx="30" ry="70" />
-                <ellipse cx="80" cy="80" rx="53" ry="70" />
-                <ellipse cx="80" cy="80" rx="70" ry="25" />
-                <ellipse cx="80" cy="80" rx="70" ry="48" />
-                <path d="M10 80h140M80 10v140" />
-              </g></svg
-            ><span class="orbit-lock"
-              ><AppIcon name="shield" :size="27"
-            /></span>
-          </div>
-          <span class="orbit-dot d1" /><span class="orbit-dot d2" /><span
-            class="orbit-dot d3"
-          />
+    <main class="auth-body">
+      <div class="auth-card-layout glass-material">
+        <GlassRefraction :source="contours" />
+        <div class="auth-atlas">
+          <RouterLink to="/login" class="auth-brand"
+            ><span class="auth-mark"><AppIcon name="lightning" :size="22" /></span
+            >{{ features.config?.brand_name || "Sufe" }}</RouterLink
+          >
         </div>
-      </section>
-      <section class="auth-form-area">
-        <slot />
-        <p v-if="!isDesktop && !isPreview" class="browser-note">
-          {{ t("workspace.browserNote") }}
-        </p>
-        <a
-          v-if="development && !isDesktop && !isPreview"
-          href="/?preview=1#/"
-          class="preview-link"
+        <section class="auth-form-area"><slot /></section>
+      </div>
+      <div v-if="!isDesktop && !isPreview" class="browser-tools">
+        <p class="browser-note"><AppIcon name="info" :size="14" />{{ t("workspace.browserNote") }}</p>
+        <a v-if="development" href="/?preview=1#/" class="preview-link"
           >{{ t("workspace.previewLink") }}<AppIcon name="arrow" :size="14"
         /></a>
-      </section>
-    </div>
-    <footer>
-      © {{ new Date().getFullYear() }} {{features.config?.brand_name || "Sufe"}}
-    </footer>
+      </div>
+    </main>
   </div>
 </template>
+
 <style scoped>
 .auth-layout {
-  min-height: 100vh;
-  background: var(--surface);
+  --contour-ink: #678c8166;
+  --contour-water: #e1eeec;
+  --contour-shore: #d1e3dc;
+  --contour-sand: #e7e9d6;
+  --contour-land: #c8d6b9;
+  --contour-deep: #b9ccb0;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-}
-.auth-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 32px 6vw;
-  gap: 20px;
-}
-.auth-header > a {
-  display: flex;
-  align-items: center;
-  gap: 11px;
+  min-height: 100vh;
   color: var(--text);
+  background: var(--bg);
 }
-
-.auth-body {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  flex: 1;
+html[data-theme="dark"] .auth-layout {
+  --contour-ink: #9fc3a654;
+  --contour-water: #182c30;
+  --contour-shore: #21413f;
+  --contour-sand: #314c45;
+  --contour-land: #385342;
+  --contour-deep: #304738;
+}
+.auth-toolbar {
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
-  max-width: 1220px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 20px 55px 35px;
-  gap: clamp(32px, 5vw, 72px);
+  gap: 9px;
+  padding: 18px clamp(16px, 3.5vw, 50px) 0;
 }
-.auth-story {
+.auth-toolbar :deep(.locale-select) {
+  min-height: 34px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.appearance {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+.appearance:hover {
+  color: var(--primary);
+}
+.auth-body {
+  width: min(100%, 492px);
+  margin: auto;
+  padding: 30px 22px 70px;
+}
+.auth-card-layout {
   position: relative;
-  padding: clamp(24px, 3vw, 48px);
+  isolation: isolate;
   border-radius: 24px;
-  background: linear-gradient(142deg, #272943, #46406e);
-  color: #fff;
   overflow: hidden;
 }
-
-.auth-story h2 {
-  font-size: 43px;
-  line-height: 1.45;
-  letter-spacing: -1.6px;
-  margin: 18px 0 18px;
-  font-weight: 650;
-}
-
-.auth-story > p {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.8;
-  color: #d7d6ec;
-  font-size: 14px;
-}
-.orbit-art {
-  height: 285px;
-  position: relative;
-  width: min(390px, 100%);
-  margin: 2px 0 4px -30px;
-}
-.orbit {
-  border: 1px solid #c9bafa50;
-  border-radius: 50%;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) rotate(-28deg);
-}
-.o1 {
-  width: 345px;
-  height: 170px;
-}
-.o2 {
-  width: 290px;
-  height: 270px;
-}
-.o3 {
-  width: 220px;
-  height: 285px;
-}
-.orbital-core {
-  width: 169px;
-  height: 169px;
-  position: absolute;
-  top: 53px;
-  left: 110px;
-  filter: drop-shadow(0 12px 19px #8770b524);
-}
-.orbit-lock {
-  position: absolute;
-  right: 3px;
-  bottom: 7px;
-  width: 49px;
-  height: 49px;
-  border-radius: 15px;
-  background: #967ed3;
-  color: #fff;
-  border: 3px solid white;
+.auth-atlas {
+  min-height: 72px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  box-shadow: 0 5px 15px #b4a5d724;
+  padding: 18px 30px;
+  border-bottom: 1px solid var(--border);
 }
 
-
-
-.orbit-dot {
-  height: 6px;
-  width: 6px;
-  border-radius: 50%;
-  background: #b1a0d5;
+.atlas-contours {
   position: absolute;
-  border: 3px solid #f3effb;
-  box-sizing: content-box;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
 }
-.d1 {
-  top: 26px;
-  left: 138px;
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  line-height: 1;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -1.4px;
 }
-.d2 {
-  top: 129px;
-  left: 30px;
-  width: 4px;
-  height: 4px;
+.auth-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #7a955842;
+  background: #d4ecb4;
+  color: #223d2e;
 }
-.d3 {
-  bottom: 46px;
-  right: 87px;
-  width: 5px;
-  height: 5px;
+.auth-brand:focus-visible {
+  outline-color: var(--primary);
 }
-
-
-
-
 .auth-form-area {
-  padding: 34px 16px;
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  background: var(--surface);
-  box-shadow: 0 10px 70px #3a326506;
   min-width: 0;
-  max-width: 460px;
-}
-.auth-form-area :deep(.login-shell),
-.auth-form-area :deep(.auth-shell) {
-  min-height: 0;
-  background: none;
-  padding: 0;
-  display: block;
-}
-.auth-form-area :deep(.n-card) {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  max-width: none;
+  padding: 26px 30px 27px;
 }
 .auth-form-area :deep(.login-head),
 .auth-form-area :deep(.auth-head) {
-  text-align: left;
+  margin-bottom: 24px;
 }
 .auth-form-area :deep(.brand) {
+  margin: 0;
   font-size: 24px;
-  letter-spacing: -0.6px;
-  margin-bottom: 8px;
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: -0.7px;
+  color: var(--text);
 }
-.auth-form-area :deep(.n-divider) {
-  margin: 26px 0;
+.auth-form-area :deep(.n-image) {
+  margin-bottom: 9px;
 }
 .auth-form-area :deep(.n-form-item-label) {
   font-size: 12px;
+  font-weight: 550;
 }
-.auth-form-area :deep(.n-form-item) {
-  margin-bottom: 2px;
-}
-.auth-form-area :deep(.n-text) {
-  font-size: 12px;
+.auth-form-area :deep(.n-input__placeholder) {
+  color: var(--muted);
 }
 .auth-form-area :deep(.n-button--primary-type) {
-  height: 44px;
-  font-size: 13px;
+  height: 41px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.auth-form-area :deep(.n-space .n-button--text-type) {
-  font-size: 11px;
+.auth-form-area :deep(.n-button--text-type) {
+  font-size: 12px;
+  min-height: 32px;
 }
-.browser-note {
-  font-size: 10px;
-  color: var(--muted);
-  text-align: center;
-  margin: 9px 10px;
+.browser-tools {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 16px 0 0;
 }
+.browser-note,
 .preview-link {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 10px;
-  margin-top: 12px;
+  margin: 0;
+  line-height: 1.55;
 }
-.auth-layout footer {
-  padding: 24px 6vw;
-  font-size: 10px;
+.browser-note {
   color: var(--muted);
-  display: flex;
-  justify-content: space-between;
+  font-size: 11px;
 }
-@media (max-width: 1000px) {
+.browser-note svg,
+.preview-link svg {
+  flex: none;
+}
+.preview-link {
+  min-height: 30px;
+  font-size: 12px;
+  font-weight: 550;
+}
+@media (max-width: 480px) {
   .auth-body {
-    gap: 35px;
-    padding: 20px 40px 30px;
+    padding: 20px 15px 50px;
   }
-  .auth-story h2 {
-    font-size: 34px;
+  .auth-atlas {
+    min-height: 64px;
+    padding: 16px 21px;
   }
-  .orbit-art {
-    transform: scale(0.88);
-    transform-origin: left center;
-    width: 350px;
-  }
-
   .auth-form-area {
-    padding: 22px 5px;
+    padding: 23px 21px;
   }
 }
-@media (max-width: 760px) {
-  .auth-header {
-    padding: 22px 24px;
-  }
-
-  .auth-story {
+@media (forced-colors: active), (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .atlas-contours {
     display: none;
   }
+}
+@media (max-height: 660px) {
   .auth-body {
-    display: flex;
-    justify-content: center;
-    padding: 20px 18px;
-    align-items: center;
-  }
-  .auth-form-area {
-    width: 100%;
-    padding: 22px 4px;
-    border: 0;
-    box-shadow: none;
-  }
-  .auth-layout footer {
-    padding: 24px;
-    font-size: 9px;
-  }
-  .auth-form-area :deep(.n-card__content) {
-    padding: 18px;
-  }
-  .auth-form-area :deep(.brand) {
-    font-size: 27px;
+    padding-bottom: 25px;
   }
 }
 </style>
