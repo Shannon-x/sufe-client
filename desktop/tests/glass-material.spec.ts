@@ -202,13 +202,27 @@ test("login glass bends visible contours at the rim without displacing the form"
   await lens.locator("[filter]").waitFor({ state: "attached" });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
-  const capture = async () => (await card.screenshot({ scale: "css", caret: "hide" })).toString("base64");
-  const refracted = await capture();
+  await expect(page.locator(".bootstrap-veil")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".bootstrap-veil .n-spin-body")).toBeHidden();
+  // Font readiness and SVG attachment precede the compositor's final painted frame.
+  // Compare settled frames on both sides of the optical control.
+  async function captureStable() {
+    const capture = () => card.screenshot({ scale: "css", caret: "hide", animations: "disabled" });
+    let previous = await capture();
+    await expect.poll(async () => {
+      const current = await capture();
+      const settled = current.equals(previous);
+      previous = current;
+      return settled;
+    }, { message: "wait for consecutive identical login-card frames" }).toBe(true);
+    return previous.toString("base64");
+  }
+  const refracted = await captureStable();
   // Change only SVG sampling displacement; the background, sheen, shadow
   // and form stay in the same positions for the optical control.
   await lens.locator("feDisplacementMap").evaluate(filter => filter.setAttribute("scale", "0"));
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  const neutral = await capture();
+  const neutral = await captureStable();
 
   const delta = await page.evaluate(async (captures) => {
     const images = await Promise.all(captures.map(async png => {
@@ -230,6 +244,7 @@ test("login glass bends visible contours at the rim without displacing the form"
       return ctx.getImageData(0, 0, width, height).data;
     });
     let rim = 0, interior = 0;
+    const changedBounds = { left: width, top: height, right: -1, bottom: -1 };
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
@@ -237,11 +252,17 @@ test("login glass bends visible contours at the rim without displacing the form"
             Math.abs(on[i + 2] - off[i + 2])) < 4) continue;
         const depth = Math.min(x, y, width - 1 - x, height - 1 - y);
         if (depth < 12) rim++;
-        if (depth >= 24) interior++;
+        if (depth >= 24) {
+          interior++;
+          changedBounds.left = Math.min(changedBounds.left, x);
+          changedBounds.top = Math.min(changedBounds.top, y);
+          changedBounds.right = Math.max(changedBounds.right, x);
+          changedBounds.bottom = Math.max(changedBounds.bottom, y);
+        }
       }
     }
-    return { rim, interior };
+    return { rim, interior, changedBounds };
   }, [refracted, neutral]);
   expect(delta.rim, "visible contour pixels displaced along the edge").toBeGreaterThan(30);
-  expect(delta.interior, "changed pixels inside the form").toBe(0);
+  expect(delta.interior, `changed pixels inside the form at ${JSON.stringify(delta.changedBounds)}`).toBe(0);
 });
