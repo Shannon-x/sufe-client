@@ -1,11 +1,11 @@
 name: Build Desktop Artifacts
 
-# A build branch and manual runs produce reviewable files only. No Release,
+# Pushes to main and manual runs produce reviewable files only. No Release,
 # updater manifest, signing secret, or write token is required.
 on:
   workflow_dispatch:
   push:
-    branches: [codex/tun-native-build]
+    branches: [main]
     paths-ignore: ['**/*.md']
 
 permissions:

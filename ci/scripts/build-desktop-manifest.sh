@@ -44,7 +44,14 @@ declare -a PATTERNS=(
 )
 
 VERSION="${TAG#v}"
-NOTES="$(printf 'Tag %s' "${TAG}")"
+# Short plain-text notes shown in the in-app update dialog, when the
+# release has them; the full Markdown notes go to the GitHub Release.
+NOTES_FILE="$(cd "$(dirname "$0")/../.." && pwd)/docs/release-notes/${TAG}.txt"
+if [[ -f "${NOTES_FILE}" ]]; then
+    NOTES="$(cat "${NOTES_FILE}")"
+else
+    NOTES="$(printf 'Tag %s' "${TAG}")"
+fi
 PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # Build platforms.{key}.{url,signature} entries by walking the bundles.

@@ -93,7 +93,10 @@ pub async fn kernel_health(
         let present = tokio::task::spawn_blocking(crate::svc_install::is_registered)
             .await
             .unwrap_or(false);
-        (Some(present), Some(format!(r"\\.\pipe\xboard-client-svc")))
+        (
+            Some(present),
+            Some(r"\\.\pipe\xboard-client-svc".to_string()),
+        )
     };
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let (helper_present, helper_path) = (None::<bool>, None::<String>);

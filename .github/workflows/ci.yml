@@ -142,8 +142,9 @@ jobs:
         working-directory: desktop
         run: npm run build
 
+      # Runs on all three systems: Windows service install and macOS
+      # helper/ACL code only compile there, so a Linux-only lint misses them.
       - name: cargo clippy (xboard-desktop)
-        if: runner.os == 'Linux'
         run: cargo clippy --locked -p xboard-desktop --all-targets -- -D warnings
 
       - name: Compile native desktop executable
