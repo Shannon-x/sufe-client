@@ -917,6 +917,40 @@ mod tests {
         ));
     }
 
+    /// Live check against the real release host, using the digest pinned in
+    /// `ci/checksums/v1.19.30.sha256`. Needs network access:
+    /// `cargo test -p xboard-core --lib live_official_archive -- --ignored`.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[tokio::test]
+    #[ignore = "downloads the official v1.19.30 archive from GitHub"]
+    async fn live_official_archive_downloads_unpacks_and_runs() {
+        let name = current_asset_name("v1.19.30").unwrap();
+        let asset = KernelAsset {
+            url: format!("https://github.com/MetaCubeX/mihomo/releases/download/v1.19.30/{name}"),
+            name,
+            size: 0,
+            sha256: "db214c7a2517e63c150d123178d16d102e03a241ccdae4e5e07ffbe9cf56c6f9".into(),
+        };
+        // Honour the environment's proxy and extra CA bundle here (CI and
+        // sandboxed runners); the app itself never does.
+        let mut builder = reqwest::Client::builder().user_agent(USER_AGENT);
+        if let Some(pem) = std::env::var_os("SSL_CERT_FILE").and_then(|p| std::fs::read(p).ok()) {
+            for certificate in reqwest::Certificate::from_pem_bundle(&pem).unwrap_or_default() {
+                builder = builder.add_root_certificate(certificate);
+            }
+        }
+        let client = builder.build().unwrap();
+        let archive = download_verified(&client, &asset, |_, _| {}).await.unwrap();
+        let binary = extract_binary(&asset.name, &archive).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = KernelStore::new(dir.path());
+        let staged = store.stage(&binary).await.unwrap();
+        assert_eq!(
+            probe_version(&staged).await.unwrap().as_deref(),
+            Some("v1.19.30")
+        );
+    }
+
     fn info(version: &str, binary: &[u8]) -> InstalledKernel {
         InstalledKernel {
             version: version.into(),
