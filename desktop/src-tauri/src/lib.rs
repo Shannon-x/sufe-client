@@ -9,6 +9,7 @@ mod error;
 #[cfg(target_os = "macos")]
 mod helper_install;
 mod hotkeys;
+mod kernel_slot;
 #[cfg(target_os = "linux")]
 mod linux_launcher;
 mod persistence;
@@ -224,6 +225,9 @@ pub fn run() {
             commands::kernel::kernel_health,
             commands::kernel::kernel_version,
             commands::kernel::tail_kernel_log,
+            commands::kernel_update::kernel_update_check,
+            commands::kernel_update::kernel_update_apply,
+            commands::kernel_update::kernel_update_restore,
             commands::helper::helper_status,
             commands::helper::helper_install,
             commands::helper::helper_uninstall,

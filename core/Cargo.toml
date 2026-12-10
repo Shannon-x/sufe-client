@@ -88,6 +88,9 @@ mobile = []
 tempfile = "3"
 sysproxy = "0.3"
 keyring = { workspace = true }
+# Unpacks official mihomo release archives for the in-app kernel upgrade
+# (`updater::mihomo`). Already in the lock graph via reqwest's gzip support.
+flate2 = "1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

@@ -7199,6 +7199,7 @@ dependencies = [
  "bytes",
  "chrono",
  "ed25519-dalek",
+ "flate2",
  "futures",
  "hex",
  "http-body-util",

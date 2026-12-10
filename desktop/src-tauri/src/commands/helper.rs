@@ -172,7 +172,7 @@ pub async fn helper_uninstall(app: AppHandle) -> CommandResult<()> {
 }
 
 #[cfg(target_os = "macos")]
-async fn ping_helper() -> bool {
+pub(crate) async fn ping_helper() -> bool {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixStream;

@@ -220,12 +220,52 @@ export interface KernelHealth {
   work_dir: string;
 }
 
-// `kernel_version` — best-effort parse of `mihomo -v`. `version` is null
-// when the output schema changed; UI should fall back to displaying `raw`.
+// `kernel_version` — which mihomo kernel is in use. `version` is null when
+// `mihomo -v` could not be parsed; UI should fall back to displaying `raw`.
 export interface KernelVersion {
   version: string | null;
   raw: string;
   mihomo_path: string;
+  // "bundled" = shipped with the app; "upgraded" = installed from Settings.
+  source?: "bundled" | "upgraded";
+  bundled_version?: string | null;
+  // Version of the privileged TUN kernel; null until TUN has been set up.
+  tun_version?: string | null;
+  // false on Windows, where the TUN kernel follows the installer.
+  tun_upgrade_supported?: boolean;
+}
+
+// `kernel_update_check` — latest official mihomo release vs. what is installed.
+export interface KernelUpdateInfo {
+  current: string | null;
+  latest: string;
+  update_available: boolean;
+  tun_current: string | null;
+  tun_needs_update: boolean;
+  published_at: string | null;
+  notes_url: string | null;
+  size: number;
+}
+
+export interface KernelUpdateOutcome {
+  version: string;
+  reconnected: boolean;
+  tun_updated: boolean | null;
+}
+
+// Payload of the `kernel-update://progress` event.
+export interface KernelUpdateProgress {
+  stage:
+    | "checking"
+    | "downloading"
+    | "verifying"
+    | "testing"
+    | "authorizing"
+    | "switching"
+    | "reconnecting"
+    | "rolling_back";
+  downloaded: number;
+  total: number;
 }
 
 // `helper_status` — macOS-only helper diagnostic. On Linux/Windows
