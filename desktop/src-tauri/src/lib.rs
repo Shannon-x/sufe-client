@@ -16,6 +16,7 @@ mod state;
 #[cfg(target_os = "windows")]
 mod svc_install;
 mod tray;
+mod window_layout;
 
 pub use error::CommandError;
 pub use state::AppState;
@@ -86,6 +87,7 @@ pub fn run() {
     let app = builder
         .manage(app_state)
         .manage(hotkeys::HotkeyState::default())
+        .manage(window_layout::WindowLayoutState::default())
         .setup(move |app| {
             // Backend URL is fixed at build time (see `config.rs`). Wire up
             // the HttpClient eagerly so the frontend can call any auth/user
@@ -136,14 +138,31 @@ pub fn run() {
             // duplicated here.
             tray::install(app.handle(), qr_for_setup.clone())?;
 
-            // The window is created hidden (see tauri.conf.json). Show it now
-            // unless the OS started us at login and the user asked for a
-            // quiet start, in which case the app waits in the tray.
-            let launched_at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
-            let silent_start = app
+            // The window is created hidden (see tauri.conf.json) at the
+            // compact sign-in size. Someone who is still signed in goes
+            // straight to the workspace, so give them the workspace size
+            // before the window appears instead of growing it in front of
+            // them. A saved session is only a hint — if it turns out to be
+            // stale the frontend reports the sign-in layout a moment later.
+            let persistence = app
                 .try_state::<AppState>()
-                .and_then(|state| state.snapshot_persistence())
-                .is_some_and(|p| p.desktop().silent_start);
+                .and_then(|state| state.snapshot_persistence());
+            let opening = if persistence.as_ref().is_some_and(|p| p.session().is_some()) {
+                window_layout::WindowLayout::Workspace
+            } else {
+                window_layout::WindowLayout::SignIn
+            };
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = window_layout::apply(&window, opening) {
+                    tracing::warn!(error = %e, "could not size the main window");
+                }
+            }
+
+            // Show it now unless the OS started us at login and the user
+            // asked for a quiet start, in which case the app waits in the
+            // tray.
+            let launched_at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+            let silent_start = persistence.is_some_and(|p| p.desktop().silent_start);
             if !(launched_at_login && silent_start) {
                 show_main_window(app.handle());
             }
@@ -249,6 +268,7 @@ pub fn run() {
             commands::desktop::hotkeys,
             commands::desktop::set_hotkey,
             commands::desktop::update_tray,
+            commands::desktop::set_window_layout,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

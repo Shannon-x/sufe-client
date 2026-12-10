@@ -1,14 +1,15 @@
 //! Desktop-shell preferences: start at login, start hidden, global
-//! shortcuts and the tray menu contents.
+//! shortcuts, the tray menu contents and the window size.
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::error::{CommandError, CommandResult};
 use crate::hotkeys::{self, HotkeyBinding};
 use crate::state::AppState;
 use crate::tray::{self, TraySnapshot};
+use crate::window_layout::{self, WindowLayout};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchSettings {
@@ -111,4 +112,17 @@ pub fn set_hotkey(
 pub fn update_tray(app: AppHandle, snapshot: TraySnapshot) -> CommandResult<()> {
     tray::apply_snapshot(&app, snapshot);
     Ok(())
+}
+
+/// The frontend calls this when it moves between the sign-in screens and
+/// the workspace, so the window takes the size that suits each. Reporting
+/// the layout that is already applied is a no-op.
+#[tauri::command]
+pub fn set_window_layout(window: WebviewWindow, layout: WindowLayout) -> CommandResult<()> {
+    // Only the main window has two faces; a payment window keeps its size.
+    if window.label() != "main" {
+        return Ok(());
+    }
+    window_layout::apply(&window, layout)
+        .map_err(|e| CommandError::new("window_layout_failed", e.to_string()))
 }
