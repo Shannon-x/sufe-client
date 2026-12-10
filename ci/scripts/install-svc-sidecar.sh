@@ -76,19 +76,16 @@ trap 'rm -rf "${TMP}"' EXIT
 echo "→ fetch wintun ${WINTUN_VERSION} from ${WINTUN_ZIP_URL}"
 curl -fsSL "${WINTUN_ZIP_URL}" -o "${TMP}/wintun.zip"
 verify_download "wintun-${WINTUN_VERSION}" "wintun-${WINTUN_VERSION}.zip" "${TMP}/wintun.zip"
-if command -v unzip >/dev/null 2>&1; then
-    unzip -j -o "${TMP}/wintun.zip" "${WINTUN_INNER}" -d "${DEST}"
-else
-    # Not every Windows runner image ships `unzip`, and Git Bash's `tar` is
-    # GNU tar, which cannot read ZIP archives. Python is already required by
-    # install-mihomo-sidecar.sh, so use its ZIP reader.
-    PYTHON="${PYTHON:-python3}"
-    command -v "${PYTHON}" >/dev/null || PYTHON=python
-    "${PYTHON}" -c 'import sys, zipfile
+# Extract with Python's ZIP reader on every runner. `unzip` is not on PATH
+# in every Windows image, and Git Bash's `tar` is GNU tar, which cannot read
+# ZIP archives. One code path also means every CI run exercises it. Python is
+# already required by install-mihomo-sidecar.sh.
+PYTHON="${PYTHON:-python3}"
+command -v "${PYTHON}" >/dev/null || PYTHON=python
+"${PYTHON}" -c 'import sys, zipfile
 archive, inner, destination = sys.argv[1:4]
 with zipfile.ZipFile(archive) as package:
     data = package.read(inner)
 with open(destination, "wb") as output:
     output.write(data)' "${TMP}/wintun.zip" "${WINTUN_INNER}" "${WINTUN_DEST}"
-fi
 echo "  installed → ${WINTUN_DEST}"
