@@ -9,6 +9,8 @@ import type {
   HotkeyAction,
   HotkeyBinding,
   KernelHealth,
+  KernelUpdateInfo,
+  KernelUpdateOutcome,
   KernelVersion,
   LaunchSettings,
   LoginSummary,
@@ -130,6 +132,11 @@ export const api = {
   // Read-only diagnostics — neither call spawns mihomo.
   kernelHealth: () => invoke<KernelHealth>("kernel_health"),
   kernelVersion: () => invoke<KernelVersion>("kernel_version"),
+  // In-app mihomo upgrade. `kernelUpdateApply` reports its stages on the
+  // `kernel-update://progress` event and reconnects by itself.
+  kernelUpdateCheck: () => invoke<KernelUpdateInfo>("kernel_update_check"),
+  kernelUpdateApply: () => invoke<KernelUpdateOutcome>("kernel_update_apply"),
+  kernelUpdateRestore: () => invoke<void>("kernel_update_restore"),
   tailKernelLog: (maxBytes?: number) =>
     invoke<string>("tail_kernel_log", { maxBytes }),
 

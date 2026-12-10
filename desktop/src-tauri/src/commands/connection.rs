@@ -67,6 +67,8 @@ pub async fn connect(state: State<'_, AppState>, app: AppHandle) -> CommandResul
 
     super::guest::refresh_client_config(&state).await?;
     let manager = state.ensure_kernel(&app)?;
+    // Pick up an in-app kernel upgrade / rollback before this session starts.
+    crate::kernel_slot::apply_to_manager(&state, &app).await?;
     manager.set_custom_rules_enabled(super::guest::client_config_snapshot().features.custom_rules);
     manager.connect(&subscribe.subscribe_url).await?;
     if state.connection_generation.load(Ordering::SeqCst) != generation
@@ -550,7 +552,10 @@ pub async fn rules(state: State<'_, AppState>) -> CommandResult<Vec<RuleItem>> {
 /// Re-establish the connection with the last subscribe URL — used by the
 /// frontend's bounded auto-reconnect after a `connection://kernel-failure`.
 #[tauri::command]
-pub async fn reconnect(state: State<'_, AppState>) -> CommandResult<ConnectionState> {
+pub async fn reconnect(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> CommandResult<ConnectionState> {
     let _operation = state
         .connection_lock
         .try_lock()
@@ -565,6 +570,7 @@ pub async fn reconnect(state: State<'_, AppState>) -> CommandResult<ConnectionSt
         .cloned()
         .ok_or_else(|| CommandError::new("kernel_not_running", "内核未启动"))?;
     super::guest::refresh_client_config(&state).await?;
+    crate::kernel_slot::apply_to_manager(&state, &app).await?;
     manager.set_custom_rules_enabled(super::guest::client_config_snapshot().features.custom_rules);
     manager.reconnect().await?;
     if state.connection_generation.load(Ordering::SeqCst) != generation

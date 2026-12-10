@@ -4,6 +4,8 @@
 
 当前固定官方稳定内核为 **mihomo v1.19.30**（2026-09-09 核对）。下载校验使用官方 release API 的 SHA256；版本统一记录于 `ci/mihomo-version.txt`。Windows 和 Linux amd64 默认 compatible 归档。
 
+用户也可以在设置里把内核在线升级到官方最新正式版；macOS 和 Linux 会在一次管理员授权后同步更新 TUN 使用的内核，Windows 的 TUN 内核随安装包更新。流程、存放位置和安全边界见 [内核升级说明](KERNEL-UPGRADE.md)。
+
 ## 首次连接
 
 - Windows：使用 NSIS 安装到 Program Files。首次 TUN 连接请求 UAC 安装并启动专用 `xboard-svc` 服务；普通桌面进程保持用户权限。开发目录不能作为 SYSTEM 服务执行目录。

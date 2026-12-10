@@ -98,7 +98,7 @@ pub async fn offline_latency_test(
         .connection_generation
         .load(std::sync::atomic::Ordering::SeqCst);
     let fetch = fetch_nodes(&state).await?;
-    let binary = crate::state::resolve_mihomo_path(&app)?;
+    let binary = crate::kernel_slot::active(&app).await?.path;
     let cancelled = async {
         loop {
             if state

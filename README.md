@@ -63,10 +63,11 @@ npm run build
 - [移动端共享接口](docs/mobile-ffi-contract.md)
 - [移动验证码配置与验收](docs/mobile-captcha.md)
 - [固定下载哈希与来源](ci/checksums/README.md)
+- [在客户端里升级 mihomo 内核](docs/KERNEL-UPGRADE.md)
 - [Android 开发说明](android/README.md)
 - [iOS 开发说明](ios/README.md)
 - [原始审计报告](审计报告.md)
 
-仓库结构：`core/` 为共享 Rust 核心；`desktop/` 为桌面应用；`android/` 和 `ios/` 为原生移动壳；`ci/` 为构建与校验脚本；`scripts/` 为跨平台安装与加密配置工具。内核运行时更新模块、Android自动更新、iOS发行流水线不可视为已交付能力。
+仓库结构：`core/` 为共享 Rust 核心；`desktop/` 为桌面应用；`android/` 和 `ios/` 为原生移动壳；`ci/` 为构建与校验脚本；`scripts/` 为跨平台安装与加密配置工具。桌面版可在设置里在线升级 mihomo 内核（见 [内核升级说明](docs/KERNEL-UPGRADE.md)，尚待三个系统的真机验收）；Android自动更新、iOS发行流水线不可视为已交付能力。
 
 默认桌面/Android 内核已统一为 mihomo v1.19.30，Windows 采用 compatible 归档以覆盖更广的 CPU。归档按官方 release API SHA256 固定验证；可用 `python scripts/install-kernel.py --target x86_64-pc-windows-msvc --cache-only` 仅准备缓存，`--standard` 可显式选择标准构建。iOS 仍使用其独立的 Libbox 兼容基线。
