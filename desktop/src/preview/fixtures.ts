@@ -310,7 +310,7 @@ export async function previewInvoke(
     );
     return structuredClone(hotkeys);
   }
-  if (command === "update_tray") return;
+  if (command === "update_tray" || command === "set_window_layout") return;
   if (command === "save_custom_rules") {
     customRules = structuredClone(args.rules as unknown[]);
     return;

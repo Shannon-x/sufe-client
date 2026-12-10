@@ -277,3 +277,30 @@ test('an update found at startup is offered, and installing it drops the connect
   await expect.poll(async () => (await commands(page)).filter(c => ['disconnect', 'update_install', 'relaunch'].includes(c)))
     .toEqual(['disconnect', 'update_install', 'relaunch']);
 });
+
+test('the window is compact for the sign-in screens and roomy for the workspace', async ({ page }) => {
+  const layouts = async () => (await calls(page, 'set_window_layout')).map(args => args.layout);
+  await setup(page, true);
+  await goto(page, '/');
+  await expect.poll(layouts).toEqual(['workspace']);
+  // Moving around the workspace is not a reason to touch the window.
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '节点', exact: true }).click();
+  await expect(page).toHaveURL(/#\/nodes$/);
+
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '退出登录' }).click();
+  await expect(page.locator('.auth-layout')).toBeVisible();
+  await expect.poll(layouts).toEqual(['workspace', 'sign_in']);
+  // Neither is moving between the sign-in screens.
+  await page.getByRole('button', { name: '注册账号' }).click();
+  await expect(page).toHaveURL(/#\/register$/);
+  expect(await layouts()).toEqual(['workspace', 'sign_in']);
+});
+
+test('opening a workspace address while signed out only ever asks for the compact window', async ({ page }) => {
+  await setup(page, true);
+  await page.addInitScript(() => { (window as any).__replies.hydrate_session = null; });
+  await page.goto(`${base}/?preview=1#/nodes`);
+  await expect(page.locator('.auth-layout')).toBeVisible();
+  await expect.poll(async () => (await calls(page, 'set_window_layout')).map(args => args.layout)).toEqual(['sign_in']);
+});

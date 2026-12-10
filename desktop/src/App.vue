@@ -29,7 +29,7 @@ import { useNodePreferences } from "@/stores/nodePreferences";
 import { usePlanStore } from "@/stores/plan";
 import { useFeaturesStore } from "@/stores/features";
 import { isRouteEnabled } from "@/router";
-import type { OutboundMode, TraySnapshot, TunnelMode } from "@/types";
+import type { OutboundMode, TraySnapshot, TunnelMode, WindowLayout } from "@/types";
 
 const AppShell = defineAsyncComponent(() => import("@/components/AppShell.vue"));
 useLiquidHighlight();
@@ -185,6 +185,21 @@ if (isDesktop)
   watch(
     traySnapshot,
     (snapshot) => void api.updateTray(snapshot).catch(() => undefined),
+    { immediate: true },
+  );
+
+// The sign-in screens get a compact window and the workspace a roomy one.
+// Nothing is reported while the session is still being resolved, so the
+// window never resizes for a screen that is not actually shown.
+const windowLayout = computed<WindowLayout | null>(() =>
+  resolvingSession.value ? null : route.meta.requiresAuth ? "workspace" : "sign_in",
+);
+if (isDesktop)
+  watch(
+    windowLayout,
+    (layout) => {
+      if (layout) void api.setWindowLayout(layout).catch(() => undefined);
+    },
     { immediate: true },
   );
 
