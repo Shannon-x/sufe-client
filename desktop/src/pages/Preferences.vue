@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { toast as message } from "vue-sonner";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
 import { useDialog } from "naive-ui";
 import UiSwitch from "@/components/UiSwitch.vue";
 import { useI18n } from "vue-i18n";
@@ -8,6 +8,7 @@ import {
   isPermissionGranted,
   requestPermission,
 } from "@tauri-apps/plugin-notification";
+import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import NetworkSettingsPanel from "@/components/NetworkSettings.vue";
 import LocaleSelect from "@/components/LocaleSelect.vue";
 import AppIcon from "@/components/AppIcon.vue";
@@ -19,7 +20,7 @@ import {
   useBackgroundStore,
 } from "@/stores/background";
 import { api } from "@/api";
-import { isDesktop } from "@/platform";
+import { isDesktop, listen } from "@/platform";
 import { formatError } from "@/utils/error";
 import { offerUpdate } from "@/utils/updater";
 import {
@@ -30,6 +31,9 @@ import {
 import type {
   TunnelMode,
   KernelHealth,
+  KernelVersion,
+  KernelUpdateInfo,
+  KernelUpdateProgress,
   HelperStatus,
   HotkeyAction,
   HotkeyBinding,
@@ -61,6 +65,10 @@ const autoConnect = ref(
   updateBusy = ref(false),
   appVersion = ref(""),
   kernelVersion = ref(""),
+  kernel = ref<KernelVersion | null>(null),
+  kernelUpdate = ref<KernelUpdateInfo | null>(null),
+  kernelBusy = ref<"" | "check" | "apply" | "restore">(""),
+  kernelProgress = ref<KernelUpdateProgress | null>(null),
   health = ref<KernelHealth | null>(null),
   helper = ref<HelperStatus | null>(null),
   launch = ref<LaunchSettings | null>(null),
@@ -122,8 +130,7 @@ async function load() {
     api.hotkeys(),
   ]);
   if (result[0].status === "fulfilled") appVersion.value = result[0].value;
-  if (result[1].status === "fulfilled")
-    kernelVersion.value = result[1].value.version || result[1].value.raw;
+  if (result[1].status === "fulfilled") applyKernel(result[1].value);
   if (result[2].status === "fulfilled") health.value = result[2].value;
   if (result[3].status === "fulfilled") helper.value = result[3].value;
   if (result[4].status === "fulfilled") guard.value = result[4].value;
@@ -136,6 +143,154 @@ async function load() {
       notifications.value = await isPermissionGranted();
     } catch {}
   loading.value = false;
+}
+function applyKernel(value: KernelVersion) {
+  kernel.value = value;
+  kernelVersion.value = value.version || value.raw;
+}
+async function refreshKernel() {
+  try {
+    applyKernel(await api.kernelVersion());
+  } catch {
+    /* Keep the last known version on screen. */
+  }
+}
+const previewTransport = computed(
+  () => features.config?.transport_mode === "preview",
+);
+// "v1.19.31 · 已在线升级 · 安装包自带 v1.19.30" / "v1.19.30 · 随安装包"
+const kernelSource = computed(() => {
+  const info = kernel.value;
+  if (!info?.version) return "";
+  return info.source === "upgraded"
+    ? t("ui.preferences.kernelUpgraded", {
+        version: info.bundled_version || "—",
+      })
+    : t("ui.preferences.kernelBundled");
+});
+// Only worth a line when TUN runs something else than the main kernel.
+const kernelTunNote = computed(() => {
+  const info = kernel.value;
+  if (!info?.tun_version || info.tun_version === info.version) return "";
+  return (
+    t("ui.preferences.kernelTunVersion", { version: info.tun_version }) +
+    (info.tun_upgrade_supported === false
+      ? t("ui.preferences.kernelTunFollowsInstaller")
+      : "")
+  );
+});
+const kernelProgressText = computed(() => {
+  const progress = kernelProgress.value;
+  if (!progress) return "";
+  const percent =
+    progress.total > 0
+      ? Math.min(100, Math.floor((progress.downloaded * 100) / progress.total))
+      : 0;
+  return t("ui.preferences.kernelStage." + progress.stage, { percent });
+});
+const kernelUpdateMeta = computed(() => {
+  const info = kernelUpdate.value;
+  if (!info?.update_available) return "";
+  const date = info.published_at
+    ? new Date(info.published_at).toLocaleDateString(locale.value)
+    : "—";
+  const size = info.size ? Math.max(1, Math.round(info.size / 1048576)) : "—";
+  return t("ui.preferences.kernelPublished", { date, size });
+});
+async function checkKernel() {
+  if (kernelBusy.value) return;
+  kernelBusy.value = "check";
+  try {
+    const info = await api.kernelUpdateCheck();
+    kernelUpdate.value = info;
+    await refreshKernel();
+    if (!info.update_available)
+      message.success(
+        t("ui.preferences.kernelUpToDate", { version: info.latest }),
+      );
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    kernelBusy.value = "";
+  }
+}
+async function openKernelNotes() {
+  const url = kernelUpdate.value?.notes_url;
+  if (!url) return;
+  try {
+    await shellOpen(url);
+  } catch (e) {
+    message.error(formatError(e, t));
+  }
+}
+function confirmKernelUpgrade() {
+  const info = kernelUpdate.value;
+  if (!info?.update_available || kernelBusy.value) return;
+  const lines = [t("ui.preferences.kernelConfirmBody")];
+  if (conn.isConnected) lines.push(t("ui.preferences.kernelConfirmReconnect"));
+  if (info.tun_needs_update) lines.push(t("ui.preferences.kernelConfirmAdmin"));
+  dialog.info({
+    title: t("ui.preferences.kernelConfirmTitle", { version: info.latest }),
+    content: () =>
+      h(
+        "div",
+        lines.map((line) => h("p", { style: "margin: 0 0 6px" }, line)),
+      ),
+    positiveText: t("ui.preferences.kernelConfirmGo"),
+    negativeText: t("ui.preferences.kernelCancel"),
+    onPositiveClick: () => void upgradeKernel(),
+  });
+}
+async function upgradeKernel() {
+  if (kernelBusy.value) return;
+  kernelBusy.value = "apply";
+  kernelProgress.value = { stage: "checking", downloaded: 0, total: 0 };
+  try {
+    const outcome = await api.kernelUpdateApply();
+    kernelUpdate.value = null;
+    message.success(
+      t(
+        outcome.reconnected
+          ? "ui.preferences.kernelUpgradeDoneReconnected"
+          : "ui.preferences.kernelUpgradeDone",
+        { version: outcome.version },
+      ),
+    );
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    kernelBusy.value = "";
+    kernelProgress.value = null;
+    await refreshKernel();
+  }
+}
+function confirmKernelRestore() {
+  if (kernelBusy.value) return;
+  dialog.warning({
+    title: t("ui.preferences.kernelRestoreTitle"),
+    content: t("ui.preferences.kernelRestoreBody", {
+      version: kernel.value?.bundled_version || "—",
+    }),
+    positiveText: t("ui.preferences.kernelRestoreGo"),
+    negativeText: t("ui.preferences.kernelCancel"),
+    onPositiveClick: () => void restoreKernel(),
+  });
+}
+async function restoreKernel() {
+  if (kernelBusy.value) return;
+  kernelBusy.value = "restore";
+  kernelProgress.value = { stage: "switching", downloaded: 0, total: 0 };
+  try {
+    await api.kernelUpdateRestore();
+    kernelUpdate.value = null;
+    message.success(t("ui.preferences.kernelRestored"));
+  } catch (e) {
+    message.error(formatError(e, t));
+  } finally {
+    kernelBusy.value = "";
+    kernelProgress.value = null;
+    await refreshKernel();
+  }
 }
 function saveAuto(value: boolean) {
   try {
@@ -309,9 +464,19 @@ function jumpToSection(id: string) {
   }
 }
 
+let stopKernelProgress: (() => void) | null = null;
+let preferencesMounted = false;
 onMounted(() => {
+  preferencesMounted = true;
   window.addEventListener("keydown", onHotkeyKeydown, true);
   void load();
+  void listen<KernelUpdateProgress>("kernel-update://progress", (event) => {
+    if (kernelBusy.value === "apply" || kernelBusy.value === "restore")
+      kernelProgress.value = event.payload;
+  }).then((off) => {
+    if (preferencesMounted) stopKernelProgress = off;
+    else off();
+  });
   watch(
     sectionIndex,
     (index, _, cleanup) => {
@@ -339,7 +504,11 @@ onMounted(() => {
     { immediate: true, flush: "post" },
   );
 });
-onUnmounted(() => window.removeEventListener("keydown", onHotkeyKeydown, true));
+onUnmounted(() => {
+  preferencesMounted = false;
+  window.removeEventListener("keydown", onHotkeyKeydown, true);
+  stopKernelProgress?.();
+});
 </script>
 <template>
   <div class="preferences-page">
@@ -686,22 +855,98 @@ onUnmounted(() => window.removeEventListener("keydown", onHotkeyKeydown, true));
               }}
             </button>
           </div>
-          <div class="setting-row">
+          <div class="setting-row kernel-row">
             <div>
-              <strong>{{ $t("ui.preferences.kernel") }}</strong>
-              <p class="kernel-version">
-                {{
-                  features.config?.transport_mode === "preview"
+              <strong
+                >{{ $t("ui.preferences.kernel") }}
+                <span
+                  class="inline-status"
+                  :class="{ ok: health?.mihomo_present }"
+                  >{{
+                    health?.mihomo_present
+                      ? $t("ui.preferences.kernelReady")
+                      : $t("ui.preferences.unchecked")
+                  }}</span
+                ></strong
+              >
+              <p>
+                <span class="kernel-version">{{
+                  previewTransport
                     ? $t("ui.preferences.previewKernel")
                     : kernelVersion || $t("ui.preferences.versionUnknown")
-                }}
+                }}</span
+                ><template v-if="!previewTransport && kernelSource">
+                  · {{ kernelSource }}</template
+                >
+              </p>
+              <p v-if="!previewTransport && kernelTunNote">
+                {{ kernelTunNote }}
               </p>
             </div>
-            <span class="badge" :class="{ enabled: health?.mihomo_present }">{{
-              health?.mihomo_present
-                ? $t("ui.preferences.kernelReady")
-                : $t("ui.preferences.unchecked")
-            }}</span>
+            <div v-if="isDesktop && !previewTransport" class="helper-actions">
+              <button
+                v-if="kernel?.source === 'upgraded'"
+                class="text-button"
+                :disabled="!!kernelBusy || conn.isBusy"
+                @click="confirmKernelRestore"
+              >
+                {{ $t("ui.preferences.kernelRestore") }}</button
+              ><button
+                class="button small"
+                :disabled="!!kernelBusy"
+                @click="checkKernel"
+              >
+                {{
+                  kernelBusy === "check"
+                    ? $t("ui.preferences.kernelChecking")
+                    : $t("ui.preferences.kernelCheck")
+                }}
+              </button>
+            </div>
+          </div>
+          <div
+            v-if="kernelProgress"
+            class="kernel-update"
+            role="status"
+            aria-live="polite"
+          >
+            <span>{{ kernelProgressText }}</span>
+            <progress
+              v-if="kernelProgress.stage === 'downloading' && kernelProgress.total"
+              :value="kernelProgress.downloaded"
+              :max="kernelProgress.total"
+            />
+          </div>
+          <div
+            v-else-if="kernelUpdate?.update_available"
+            class="kernel-update"
+          >
+            <div>
+              <strong>{{
+                $t(
+                  kernelUpdate.current === kernelUpdate.latest
+                    ? "ui.preferences.kernelFoundTunOnly"
+                    : "ui.preferences.kernelFound",
+                  { version: kernelUpdate.latest },
+                )
+              }}</strong>
+              <p>{{ kernelUpdateMeta }}</p>
+            </div>
+            <div class="helper-actions">
+              <button
+                v-if="kernelUpdate.notes_url && isDesktop"
+                class="text-button"
+                @click="openKernelNotes"
+              >
+                {{ $t("ui.preferences.kernelNotes") }}</button
+              ><button
+                class="button small primary"
+                :disabled="!!kernelBusy || conn.isBusy"
+                @click="confirmKernelUpgrade"
+              >
+                {{ $t("ui.preferences.kernelUpgrade") }}
+              </button>
+            </div>
           </div>
           <dl class="client-metadata">
             <div class="diagnostic-row">
@@ -909,6 +1154,38 @@ onUnmounted(() => window.removeEventListener("keydown", onHotkeyKeydown, true));
 .hotkey-button,
 .kernel-version {
   font-family: ui-monospace, "SFMono-Regular", monospace;
+}
+.kernel-row:has(+ .kernel-update) {
+  border-bottom: 0;
+}
+.kernel-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.kernel-update strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.kernel-update p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.kernel-update progress {
+  flex: 1 1 160px;
+  max-width: 260px;
+  height: 6px;
+  accent-color: var(--primary);
 }
 .hotkey-button {
   border-bottom-width: 2px;

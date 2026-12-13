@@ -1,10 +1,15 @@
 //! Kernel and application self-updater.
 //!
-//! Both kernels and app releases are served from your own CDN as
-//! ed25519-signed manifests; clients verify the signature with a built-in
-//! public key before applying any swap.
+//! * [`mihomo`] — what the desktop client ships today: upgrade the kernel
+//!   from the official MetaCubeX release, verified against the SHA-256
+//!   GitHub publishes for each asset, with rollback.
+//! * [`kernel`] / [`app`] — manifest shapes for a self-hosted CDN with
+//!   ed25519-signed manifests. Not wired to any UI.
 
 pub mod app;
 pub mod kernel;
+/// In-app upgrade of the desktop mihomo kernel from official releases.
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+pub mod mihomo;
 
 pub use kernel::{KernelAsset, KernelManifest, KernelManifestPayload, KernelUpdater};

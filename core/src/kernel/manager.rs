@@ -200,7 +200,9 @@ pub struct KernelManager {
     launcher: Arc<dyn KernelLauncher>,
     proxy_setter: Option<Arc<dyn SystemProxySetter>>,
     fetcher: ProfileFetcher,
-    binary_path: PathBuf,
+    /// Kernel executable for locally spawned sessions. Swapped by the
+    /// in-app kernel upgrade while disconnected, hence the lock.
+    binary_path: RwLock<PathBuf>,
     work_dir: PathBuf,
     // `Arc` so the background supervisor can update connection state and reap
     // the launch handle when the kernel dies out from under us (see
@@ -264,7 +266,7 @@ impl std::fmt::Debug for KernelManager {
         f.debug_struct("KernelManager")
             .field("kind", &self.driver.kind())
             .field("launcher", &self.launcher.name())
-            .field("binary_path", &self.binary_path)
+            .field("binary_path", &*self.binary_path.read())
             .field("work_dir", &self.work_dir)
             .field("controller_addr", &*self.controller_addr.read())
             .field("mixed_port", &*self.mixed_port.read())
@@ -290,7 +292,7 @@ impl KernelManager {
             launcher,
             proxy_setter,
             fetcher,
-            binary_path,
+            binary_path: RwLock::new(binary_path),
             work_dir,
             state: Arc::new(RwLock::new(ConnectionState::Disconnected)),
             listeners,
@@ -313,6 +315,17 @@ impl KernelManager {
             custom_rules_lock: tokio::sync::Mutex::new(()),
             custom_rules_enabled: std::sync::atomic::AtomicBool::new(true),
         }
+    }
+
+    /// Kernel executable the next locally spawned session will run.
+    pub fn binary_path(&self) -> PathBuf {
+        self.binary_path.read().clone()
+    }
+
+    /// Point the manager at a different kernel executable. Takes effect on
+    /// the next `connect`; a running session keeps the kernel it started.
+    pub fn set_binary_path(&self, path: PathBuf) {
+        *self.binary_path.write() = path;
     }
 
     /// Re-establish the connection using the last URL passed to `connect`.
@@ -757,7 +770,7 @@ impl KernelManager {
         });
         let spec_template = KernelSpawnSpec {
             mode: final_mode,
-            exec_path: self.binary_path.clone(),
+            exec_path: self.binary_path.read().clone(),
             work_dir: self.work_dir.clone(),
             cfg_path,
             log_path,

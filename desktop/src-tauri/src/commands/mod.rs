@@ -12,6 +12,7 @@ pub mod desktop;
 pub mod guest;
 pub mod helper;
 pub mod kernel;
+pub mod kernel_update;
 pub mod meta;
 pub mod network;
 pub mod nodes;

@@ -154,72 +154,56 @@ pub async fn tail_kernel_log(app: AppHandle, max_bytes: Option<u64>) -> CommandR
     Ok(text)
 }
 
-/// What `kernel_version` returns to the UI. The version string is parsed
-/// best-effort from `mihomo -v`; if anything goes wrong we surface the raw
-/// stdout so a support copy-paste still has signal.
+/// What `kernel_version` returns to the UI.
 #[derive(Serialize, Clone)]
 pub struct KernelVersion {
-    /// `"v1.18.7"` on success, `null` if we couldn't parse the output.
+    /// Version of the kernel used for system-proxy sessions, e.g.
+    /// `"v1.19.30"`; `null` if `mihomo -v` could not be parsed.
     pub version: Option<String>,
-    /// Raw `mihomo -v` stdout (a few lines at most). Useful for showing
-    /// build metadata in the "内核信息" modal even when parsing fails.
+    /// Kept for older UI code: the version again, or an empty string.
     pub raw: String,
-    /// Path the version was sourced from — same as `kernel_health.mihomo_path`.
+    /// Executable that `version` describes.
     pub mihomo_path: String,
+    /// `"bundled"` (shipped with the app) or `"upgraded"` (installed from
+    /// Settings into the per-user kernel slot).
+    pub source: &'static str,
+    /// Version shipped inside this app release.
+    pub bundled_version: Option<String>,
+    /// Version of the privileged TUN kernel; `null` until TUN is set up.
+    pub tun_version: Option<String>,
+    /// Whether this platform can refresh its TUN kernel in-app. When false
+    /// (Windows) the TUN kernel follows the installer.
+    pub tun_upgrade_supported: bool,
 }
 
-/// Run `<mihomo> -v` and parse the version string. The kernel ships
-/// alongside the app via Tauri's `externalBin`, so today this always
-/// reflects the bundled release; an out-of-app updater (deferred) would
-/// rewrite the same binary in-place and this command would pick up the
-/// new version automatically.
+/// Report which kernel is in use. Reflects in-app upgrades: the active
+/// kernel is the upgraded one while it is newer than the bundled sidecar.
 #[tauri::command]
-pub async fn kernel_version(app: AppHandle) -> CommandResult<KernelVersion> {
-    use tokio::process::Command;
-    let mihomo_path = resolve_mihomo_path(&app)?;
-    if !tokio::fs::try_exists(&mihomo_path).await.unwrap_or(false) {
+pub async fn kernel_version(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> CommandResult<KernelVersion> {
+    let active = crate::kernel_slot::apply_to_manager(&state, &app).await?;
+    if !tokio::fs::try_exists(&active.path).await.unwrap_or(false) {
         return Err(CommandError::new(
             "mihomo_missing",
-            format!("kernel binary missing: {}", mihomo_path.display()),
+            format!("kernel binary missing: {}", active.path.display()),
         ));
     }
-
-    let mut command = Command::new(&mihomo_path);
-    command.arg("-v").kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
-        .await
-        .map_err(|_| CommandError::new("mihomo_exec", "读取内核版本超时"))?
-        .map_err(|e| CommandError::new("mihomo_exec", format!("mihomo -v: {e}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        return Err(CommandError::new(
-            "mihomo_failed",
-            format!("mihomo -v exited {}: {}", output.status, stderr),
-        ));
-    }
-
-    let raw = String::from_utf8_lossy(&output.stdout).into_owned();
-    let version = parse_mihomo_version(&raw);
+    let tun_version = crate::kernel_slot::tun_kernel_version(&app).await;
     Ok(KernelVersion {
-        version,
-        raw,
-        mihomo_path: mihomo_path.display().to_string(),
+        raw: active.version.clone().unwrap_or_default(),
+        version: active.version,
+        mihomo_path: active.path.display().to_string(),
+        source: if active.upgraded.is_some() {
+            "upgraded"
+        } else {
+            "bundled"
+        },
+        bundled_version: active.bundled_version,
+        tun_version,
+        tun_upgrade_supported: crate::kernel_slot::TUN_UPGRADE_SUPPORTED,
     })
-}
-
-/// `mihomo -v` first line is e.g.
-///   `Mihomo Meta v1.18.7 darwin arm64 with go1.22.5 …`
-/// — pick the first whitespace token starting with `v`. The parser is
-/// deliberately forgiving: any future format change just means version
-/// shows up as `null` and the raw text stays visible.
-fn parse_mihomo_version(raw: &str) -> Option<String> {
-    raw.lines()
-        .next()?
-        .split_whitespace()
-        .find(|tok| tok.starts_with('v') && tok.len() > 1)
-        .map(|s| s.to_string())
 }
 
 /// Mirror of `state::resolve_mihomo_path`. Duplicated rather than exported

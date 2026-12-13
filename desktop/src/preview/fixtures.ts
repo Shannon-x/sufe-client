@@ -222,6 +222,10 @@ export async function previewInvoke(
       version: null,
       raw: "预览模式不运行内核",
       mihomo_path: "",
+      source: "bundled",
+      bundled_version: null,
+      tun_version: null,
+      tun_upgrade_supported: false,
     },
     helper_status: { supported: false, installed: false, reachable: false },
     rules: [
