@@ -141,25 +141,6 @@ export interface TrafficStats {
   down_total: number;
 }
 
-// Mirrors `xboard_core::kernel::ConnectionItem` — one active connection from
-// the kernel's `/connections`, flattened for the Connections monitor table.
-export interface ConnectionItem {
-  id: string;
-  upload: number;
-  download: number;
-  start: string;
-  chains: string[];
-  rule: string;
-  rule_payload: string;
-  network: string;
-  conn_type: string;
-  host: string;
-  source_ip: string;
-  destination_ip: string;
-  destination_port: string;
-  process: string;
-}
-
 // Mirrors `xboard_core::kernel::RuleItem`.
 export interface RuleItem {
   type: string;

@@ -10,6 +10,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import NetworkSettingsPanel from "@/components/NetworkSettings.vue";
+import NetworkDiagnostics from "@/components/NetworkDiagnostics.vue";
 import LocaleSelect from "@/components/LocaleSelect.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useThemeStore } from "@/stores/theme";
@@ -449,8 +450,9 @@ const sectionIndex = computed(() => [
   { id: "network", key: "network", icon: "shield" },
   { id: "updates", key: "subscriptionUpdates", icon: "refresh" },
   ...(hotkeys.value.length
-    ? [{ id: "shortcuts", key: "hotkeys", icon: "lightning" }]
+    ? [{ id: "shortcuts", key: "hotkeys", icon: "keyboard" }]
     : []),
+  { id: "diagnostics", key: "diagnostics", icon: "activity" },
   { id: "about", key: "about", icon: "info" },
 ]);
 
@@ -835,6 +837,27 @@ onUnmounted(() => {
           </div>
         </section>
         <section
+          id="preferences-diagnostics"
+          class="settings-section"
+          tabindex="-1"
+          aria-labelledby="prefs-diagnostics-title"
+        >
+          <h2 class="settings-title" id="prefs-diagnostics-title">
+            {{ $t("ui.preferences.diagnostics") }}
+          </h2>
+          <p class="diagnostics-hint">{{ $t("ui.preferences.diagnosticsHint") }}</p>
+          <NetworkDiagnostics />
+          <div class="setting-row">
+            <div>
+              <strong>{{ $t("ui.preferences.runtimeLogs") }}</strong>
+              <p>{{ $t("ui.preferences.runtimeLogsHint") }}</p>
+            </div>
+            <RouterLink to="/logs" class="button small logs-link">
+              <AppIcon name="terminal" :size="15" />{{ $t("ui.preferences.viewLogs") }}
+            </RouterLink>
+          </div>
+        </section>
+        <section
           id="preferences-about"
           class="settings-section"
           tabindex="-1"
@@ -978,11 +1001,6 @@ onUnmounted(() => {
             </div>
           </dl>
           <div class="support-links">
-            <RouterLink to="/logs" class="text-button"
-              ><AppIcon name="terminal" :size="15" />{{
-                $t("ui.preferences.viewLogs")
-              }}</RouterLink
-            >
             <RouterLink
               :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
               class="text-button"
@@ -1069,6 +1087,11 @@ onUnmounted(() => {
   text-decoration: underline var(--primary);
   text-underline-offset: 5px;
 }
+.diagnostics-hint {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .settings-title {
   font-size: 18px;
   line-height: 1.4;
@@ -1106,6 +1129,10 @@ onUnmounted(() => {
 .setting-row p {
   margin: 3px 0 0;
   max-width: 53ch;
+}
+.logs-link {
+  flex-shrink: 0;
+  color: var(--text);
 }
 .setting-row > button,
 .setting-row > :deep([role="switch"]) {

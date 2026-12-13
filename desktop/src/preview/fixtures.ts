@@ -233,7 +233,6 @@ export async function previewInvoke(
       { type: "GeoIP", payload: "CN", proxy: "DIRECT" },
       { type: "Match", payload: "", proxy: "选择节点" },
     ],
-    connections: [],
     fetch_custom_rules: customRules,
     tail_kernel_log: "",
     gift_card_history: [],

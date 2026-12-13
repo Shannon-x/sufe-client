@@ -88,7 +88,6 @@ test("main pages render at phone size without horizontal overflow or runtime err
     "/account",
     "/settings",
     "/logs",
-    "/connections",
     "/notices",
   ]) {
     await page.goto(base + "/?preview=1#" + path);

@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="27" fill="#163e2d"/><path d="M57 17 27 55h22l-6 29 31-42H52Z" fill="none" stroke="white" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><g transform="translate(0 0) scale(1)"><defs>
+<linearGradient id="sufe-g" x1=".1" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="#F9BE8F"/><stop offset="1" stop-color="#EE8262"/></linearGradient>
+<clipPath id="sufe-c"><rect width="512" height="512" rx="116"/></clipPath>
+<filter id="sufe-f" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#B4472A" flood-opacity=".28"/></filter>
+</defs>
+<g clip-path="url(#sufe-c)">
+<rect width="512" height="512" fill="url(#sufe-g)"/>
+<g filter="url(#sufe-f)"><g transform="translate(290 204) rotate(28)">
+<path d="M0-150 94-42 0 158-94-42z" fill="#FFFBF4" stroke="#FFFBF4" stroke-width="32" stroke-linejoin="round"/>
+<path d="M0-150 94-42 0 158z" fill="#FFE3CB" stroke="#FFE3CB" stroke-width="32" stroke-linejoin="round"/>
+</g>
+<path d="M212 346c-8 50-70 38-84 86" fill="none" stroke="#FFFBF4" stroke-width="22" stroke-linecap="round"/></g>
+</g></g></svg>

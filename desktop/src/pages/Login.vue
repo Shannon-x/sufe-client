@@ -131,6 +131,7 @@ async function onSubmit() {
         class="brand-logo"
       />
       <NH1 class="brand">{{ t("workspace.welcome") }}</NH1>
+      <p class="auth-sub">{{ t("workspace.signInHint") }}</p>
     </div>
     <NForm
       ref="formRef"
