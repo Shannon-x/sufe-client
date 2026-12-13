@@ -117,6 +117,9 @@ export interface TraySnapshot {
   current: string | null;
 }
 
+// Which face of the app is on screen; the native side sizes the window for it.
+export type WindowLayout = "sign_in" | "workspace";
+
 export type ConnectStage =
   | "fetching"
   | "elevating"

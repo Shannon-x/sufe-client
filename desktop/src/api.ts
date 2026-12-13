@@ -29,6 +29,7 @@ import type {
   TicketDetail,
   TrafficStats,
   TraySnapshot,
+  WindowLayout,
   TunnelMode,
   UserInfo,
 } from "./types";
@@ -152,6 +153,9 @@ export const api = {
     invoke<HotkeyBinding[]>("set_hotkey", { action, accelerator }),
   updateTray: (snapshot: TraySnapshot) =>
     invoke<void>("update_tray", { snapshot }),
+  // Compact window for the sign-in screens, roomy one for the workspace.
+  setWindowLayout: (layout: WindowLayout) =>
+    invoke<void>("set_window_layout", { layout }),
 
   // User center — read-only surfaces.
   fetchNotices: () => invoke<Notice[]>("fetch_notices"),
