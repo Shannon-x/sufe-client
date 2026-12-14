@@ -5,9 +5,6 @@
 </defs>
 <g clip-path="url(#sufe-c)">
 <rect width="512" height="512" fill="url(#sufe-g)"/>
-<g filter="url(#sufe-f)"><g transform="translate(290 204) rotate(28)">
-<path d="M0-150 94-42 0 158-94-42z" fill="#FFFBF4" stroke="#FFFBF4" stroke-width="32" stroke-linejoin="round"/>
-<path d="M0-150 94-42 0 158z" fill="#FFE3CB" stroke="#FFE3CB" stroke-width="32" stroke-linejoin="round"/>
-</g>
-<path d="M212 346c-8 50-70 38-84 86" fill="none" stroke="#FFFBF4" stroke-width="22" stroke-linecap="round"/></g>
+<g filter="url(#sufe-f)"><linearGradient id="sufe-s" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#FFFBF4"/><stop offset=".78" stop-color="rgba(255,251,244,.66)"/></linearGradient>
+<path d="M336 176c-12-30-42-48-80-48-48 0-82 26-82 64 0 80 164 48 164 128 0 38-34 64-82 64-40 0-70-18-82-50" fill="none" stroke="url(#sufe-s)" stroke-width="60" stroke-linecap="round"/></g>
 </g></g></svg>

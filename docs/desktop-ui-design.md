@@ -20,7 +20,7 @@
 
 ## Logo
 
-Logo 只有一个来源：[brand/mark.ts](../desktop/src/brand/mark.ts)。侧栏和登录页通过 [BrandMark 组件](../desktop/src/components/BrandMark.vue) 画它；应用图标、托盘图标和网页图标由脚本从同一份图形生成。改了图形之后在 `desktop/` 里执行：
+Logo 是「暖流」：暖色圆角方块上一笔写成的字母 S，尾端渐淡。它只有一个来源：[brand/mark.ts](../desktop/src/brand/mark.ts)。侧栏和登录页通过 [BrandMark 组件](../desktop/src/components/BrandMark.vue) 画它；应用图标、托盘图标和网页图标由脚本从同一份图形生成。改了图形之后在 `desktop/` 里执行：
 
 ```bash
 node --experimental-strip-types scripts/brand-icons.mjs

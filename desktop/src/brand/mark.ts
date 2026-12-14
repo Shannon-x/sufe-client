@@ -1,16 +1,12 @@
-// The Sufe mark: a paper kite on a warm tile. This file is the only place the
-// logo is drawn. The in-app mark, the favicon and every packaged app icon are
-// produced from it (see scripts/brand-icons.mjs).
-const KITE_BODY = "M0-150 94-42 0 158-94-42z";
-const KITE_SHADE = "M0-150 94-42 0 158z";
-const KITE_STRING = "M212 346c-8 50-70 38-84 86";
+// The Sufe mark: the initial S drawn as one soft stroke that fades toward its
+// tail, on a warm tile. This file is the only place the logo is drawn. The
+// in-app mark, the favicon and every packaged app icon are produced from it
+// (see scripts/brand-icons.mjs).
+const S_STROKE = "M336 176c-12-30-42-48-80-48-48 0-82 26-82 64 0 80 164 48 164 128 0 38-34 64-82 64-40 0-70-18-82-50";
 
-function kite(lit: string, shade: string, line: string): string {
-  return `<g transform="translate(290 204) rotate(28)">
-<path d="${KITE_BODY}" fill="${lit}" stroke="${lit}" stroke-width="32" stroke-linejoin="round"/>
-<path d="${KITE_SHADE}" fill="${shade}" stroke="${shade}" stroke-width="32" stroke-linejoin="round"/>
-</g>
-<path d="${KITE_STRING}" fill="none" stroke="${line}" stroke-width="22" stroke-linecap="round"/>`;
+function flow(id: string, from: string, to: string): string {
+  return `<linearGradient id="${id}-s" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="${from}"/><stop offset=".78" stop-color="${to}"/></linearGradient>
+<path d="${S_STROKE}" fill="none" stroke="url(#${id}-s)" stroke-width="60" stroke-linecap="round"/>`;
 }
 
 /** Inner markup of the full-colour tile in a 512 box. `id` keeps gradient and
@@ -23,7 +19,7 @@ export function markTile(id: string): string {
 </defs>
 <g clip-path="url(#${id}-c)">
 <rect width="512" height="512" fill="url(#${id}-g)"/>
-<g filter="url(#${id}-f)">${kite("#FFFBF4", "#FFE3CB", "#FFFBF4")}</g>
+<g filter="url(#${id}-f)">${flow(id, "#FFFBF4", "rgba(255,251,244,.66)")}</g>
 </g>`;
 }
 
