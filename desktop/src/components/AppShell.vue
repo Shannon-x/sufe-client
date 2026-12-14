@@ -4,7 +4,7 @@ import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDialog } from 'naive-ui';
 import AppIcon from './AppIcon.vue';
-import QuickJump from './QuickJump.vue';
+import BrandMark from './BrandMark.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useConnectionStore } from '@/stores/connection';
 import { useThemeStore } from '@/stores/theme';
@@ -63,31 +63,43 @@ const support=useSupportStore();
 watch(()=>[auth.session?.email,features.config?.chatwoot_base_url,features.config?.chatwoot_inbox_identifier,features.enabled('chatwoot')],()=>{
   if(auth.session&&features.enabled('chatwoot'))void support.start();else support.stop();
 },{immediate:true});
-const navigation: {label:string;icon:string;path:string;feature?:Feature}[]=[
-  {label:'workspace.overview',icon:'grid',path:'/'},{label:'workspace.nodes',icon:'globe',path:'/nodes'},
-  {label:'workspace.plans',icon:'bag',path:'/plans',feature:'purchase'},
-  {label:'workspace.orders',icon:'card',path:'/orders'},
-  {label:'workspace.rules',icon:'rules',path:'/rules',feature:'custom_rules'},
-];
-const tools=[{label:'workspace.connections',icon:'activity',path:'/connections'},{label:'workspace.logs',icon:'terminal',path:'/logs'},{label:'workspace.settings',icon:'settings',path:'/settings'}];
-const secondaryNavigation: typeof navigation = [
-  { label: 'workspace.account', icon: 'user', path: '/account' },
-  { label: 'workspace.notices', icon: 'bell', path: '/notices', feature: 'notice' },
-  { label: 'workspace.support', icon: 'chat', path: '/support', feature: 'chatwoot' },
-  { label: 'workspace.tickets', icon: 'headphones', path: '/tickets', feature: 'tickets' },
-];
-const quickItems = computed(() => {
-  const entries: typeof navigation = [...navigation, ...tools, ...secondaryNavigation];
-  return entries.filter(item => !item.feature || features.enabled(item.feature))
-    .map(item => ({ path: item.path, label: t(item.label), icon: item.icon }));
+type NavItem = { label: string; icon: string; path: string; feature?: Feature; also?: string[] };
+// Six everyday destinations. Settings, announcements, theme and sign-out are
+// utilities and sit in the icon row at the bottom of the sidebar.
+const navigation = computed<NavItem[]>(() => {
+  const items: NavItem[] = [
+    { label: 'workspace.overview', icon: 'home', path: '/' },
+    { label: 'workspace.nodes', icon: 'globe', path: '/nodes' },
+    { label: 'workspace.plans', icon: 'bag', path: '/plans', feature: 'purchase' },
+    { label: 'workspace.orders', icon: 'receipt', path: '/orders' },
+    { label: 'workspace.rules', icon: 'rules', path: '/rules', feature: 'custom_rules' },
+    { label: 'workspace.account', icon: 'user', path: '/account' },
+  ];
+  if (features.enabled('chatwoot') || features.enabled('tickets'))
+    items.push({ label: 'workspace.help', icon: 'help', path: features.enabled('chatwoot') ? '/support' : '/tickets', also: ['/support', '/tickets'] });
+  return items.filter(item => !item.feature || features.enabled(item.feature));
 });
 const used=computed(()=> (auth.subscribe?.u||0)+(auth.subscribe?.d||0));
 const total=computed(()=> auth.subscribe?.transfer_enable||0);
 const percent=computed(()=>total.value?Math.min(100,used.value/total.value*100):0);
 const active=(path:string)=>path==='/'?route.path==='/':route.path.startsWith(path);
-const pageKeys: Record<string, string> = {
-  ...Object.fromEntries([...navigation, ...tools, ...secondaryNavigation].map(item => [item.path, item.label])),
-};
+const current = (item: NavItem) => (item.also ?? [item.path]).some(active);
+const planName = computed(() => plans.nameFor(auth.subscribe?.plan_id) || (auth.subscribe?.plan_id ? t('workspace.subscription') : t('workspace.noSubscription')));
+const daysLeft = computed(() => auth.subscribe?.expired_at ? Math.ceil((auth.subscribe.expired_at * 1000 - Date.now()) / 86400000) : null);
+const planState = computed(() => {
+  if (!auth.subscribe?.plan_id) return { tone: 'idle', label: t('workspace.pending') };
+  if (daysLeft.value !== null && daysLeft.value <= 0) return { tone: 'ended', label: t('workspace.expired') };
+  return { tone: 'active', label: t('workspace.active') };
+});
+const expiryLine = computed(() => {
+  if (!auth.subscribe?.plan_id) return t('workspace.noSubscription');
+  if (daysLeft.value === null) return t('workspace.noExpiry');
+  if (daysLeft.value <= 0) return t('workspace.expired');
+  return t('workspace.expiresIn', { days: daysLeft.value });
+});
+const statusTone = computed(() => ({ online: conn.isConnected, busy: conn.isBusy }));
+const statusLabel = computed(() => conn.isConnected ? t('workspace.chipOn') : conn.isBusy ? t('workspace.connecting') : t('workspace.disconnected'));
+const userName = computed(() => auth.session?.email?.split('@')[0] || t('workspace.myAccount'));
 watch(() => route.path, () => { if (mobileOpen.value) void closeMenu(mainContent.value); });
 let timer: number|undefined;
 const nodes=useNodesStore(), background=useBackgroundStore(), {t}=useI18n();
@@ -168,144 +180,110 @@ function logout(){dialog.warning({title:t('workspace.logoutHeading'),content:t('
         <AppIcon name="close" :size="18" />
       </button>
       <RouterLink to="/" class="brand">
-        <span class="brand-mark"><AppIcon name="lightning" :size="22" /></span>
+        <BrandMark :size="34" />
         <span>{{ features.config?.brand_name || "Sufe" }}</span>
       </RouterLink>
-      <div class="sidebar-groups">
-        <div class="sidebar-label">{{ t("workspace.workspace") }}</div>
-        <nav :aria-label="t('workspace.navigation')">
-          <template v-for="item in navigation" :key="item.path">
-            <RouterLink
-              v-if="!item.feature || features.enabled(item.feature)"
-              :to="item.path"
-              :class="{ active: active(item.path) }"
-              :aria-current="active(item.path) ? 'page' : undefined"
-            >
-              <AppIcon :name="item.icon" :size="18" />{{ t(item.label) }}
-            </RouterLink>
-          </template>
-        </nav>
-        <div class="sidebar-label second">{{ t("workspace.tools") }}</div>
-        <nav :aria-label="t('workspace.toolsNav')">
-          <RouterLink
-            v-for="item in tools"
-            :key="item.path"
-            :to="item.path"
-            :class="{ active: active(item.path) }"
-            :aria-current="active(item.path) ? 'page' : undefined"
-          >
-            <AppIcon :name="item.icon" :size="18" />{{ t(item.label) }}
-          </RouterLink>
-        </nav>
-      </div>
-      <div class="sidebar-bottom">
+      <nav class="primary-nav" :aria-label="t('workspace.navigation')">
         <RouterLink
-          v-if="features.enabled('purchase')"
-          to="/plans"
-          class="subscription-mini"
-          :title="t('workspace.managePlan')"
+          v-for="item in navigation"
+          :key="item.label"
+          :to="item.path"
+          :class="{ active: current(item) }"
+          :aria-current="current(item) ? 'page' : undefined"
         >
-          <span class="subscription-title"
-            ><AppIcon name="wallet" :size="15" /><strong>{{
-              plans.nameFor(auth.subscribe?.plan_id) || t("workspace.subscription")
-            }}</strong
-            ><AppIcon name="chevron" :size="13"
-          /></span>
+          <AppIcon :name="item.icon" :size="19" /><span>{{ t(item.label) }}</span>
+          <em v-if="item.also && support.unread" class="nav-count">{{ support.unread }}</em>
+        </RouterLink>
+      </nav>
+      <div class="sidebar-bottom">
+        <!-- One status pill for the whole app, so every page shows whether
+             the connection is up. A narrow window shows it in the top bar. -->
+        <span v-if="!compact" class="connection-label wide" :class="statusTone" role="status"><i />{{ statusLabel }}</span>
+        <RouterLink :to="features.enabled('purchase') ? '/plans' : '/account'" class="plan-mini">
+          <span class="plan-head">
+            <strong>{{ planName }}</strong>
+            <span class="plan-state" :class="planState.tone">{{ planState.label }}</span>
+          </span>
           <template v-if="total">
-            <span class="mini-track"><i :style="{ width: percent + '%' }" /></span>
-            <span class="quota-line"
-              ><span>{{ t("workspace.used") }}</span>
-              <span>{{ bytes(used) }} / {{ bytes(total) }}</span></span
-            >
+            <span class="plan-track"><i :style="{ width: percent + '%' }" /></span>
+            <span class="plan-line">
+              <span>{{ t("workspace.usedShort", { amount: bytes(used) }) }}</span>
+              <span>{{ t("workspace.totalShort", { amount: bytes(total, 0) }) }}</span>
+            </span>
           </template>
-          <span v-else class="quota-line">{{
+          <span v-else class="plan-line">{{
             auth.subscribe?.plan_id ? t("workspace.managePlan") : t("workspace.chooseSubscription")
           }}</span>
         </RouterLink>
-        <RouterLink
-          v-if="features.enabled('chatwoot') || features.enabled('tickets')"
-          :to="features.enabled('chatwoot') ? '/support' : '/tickets'"
-          class="help-link"
-          :class="{ active: ['/tickets', '/support'].some(active) }"
-        >
-          <AppIcon name="headphones" :size="17" /><span>{{ t("workspace.help") }}</span
-          ><AppIcon name="chevron" :size="13" />
+        <RouterLink to="/account" class="me" :title="auth.session?.email">
+          <span class="avatar">{{ (auth.session?.email?.[0] || "S").toUpperCase() }}</span>
+          <span class="me-copy">
+            <strong>{{ userName }}</strong>
+            <small>{{ expiryLine }}</small>
+          </span>
         </RouterLink>
-        <div class="sidebar-account">
-          <RouterLink to="/account" class="account-link" :title="auth.session?.email">
-            <span class="avatar">{{ (auth.session?.email?.[0] || "S").toUpperCase() }}</span>
-            <span class="account-copy"
-              ><strong>{{ auth.session?.email?.split("@")[0] || t("workspace.myAccount") }}</strong
-              ><small>{{ t("workspace.account") }}</small></span
-            >
+        <div class="utilities">
+          <RouterLink
+            to="/settings"
+            class="utility"
+            :class="{ active: active('/settings') || active('/logs') }"
+            :title="t('workspace.settings')"
+            :aria-label="t('workspace.settings')"
+            :aria-current="active('/settings') ? 'page' : undefined"
+          >
+            <AppIcon name="settings" :size="19" />
+          </RouterLink>
+          <RouterLink
+            v-if="features.enabled('notice')"
+            to="/notices"
+            class="utility"
+            :class="{ active: active('/notices') }"
+            :title="t('workspace.notices')"
+            :aria-label="t('workspace.notices')"
+            :aria-current="active('/notices') ? 'page' : undefined"
+          >
+            <AppIcon name="bell" :size="19" />
           </RouterLink>
           <button
-            class="logout-button"
+            class="utility"
+            :title="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
+            :aria-label="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
+            @click="theme.toggle"
+          >
+            <AppIcon :name="theme.dark ? 'sun' : 'moon'" :size="19" />
+          </button>
+          <button
+            class="utility"
             :title="t('workspace.logout')"
             :aria-label="t('workspace.logout')"
             @click="logout"
           >
-            <AppIcon name="logout" :size="17" />
+            <AppIcon name="logout" :size="19" />
           </button>
         </div>
       </div>
     </aside>
 
     <div class="workspace" :inert="mobileOpen">
-      <header class="workspace-header glass-material">
-        <div class="breadcrumb">
-          <button
-            class="mobile-menu"
-            ref="menuButton"
-            :aria-label="t('workspace.openNav')"
-            aria-controls="workspace-navigation"
-            :aria-expanded="mobileOpen"
-            @click="openMenu"
-          >
-            <AppIcon name="menu" :size="19" />
-          </button>
-          <span class="breadcrumb-root">{{ t("workspace.workspace") }}</span
-          ><AppIcon class="breadcrumb-chevron" name="chevron" :size="12" />
-          <strong>{{ t(pageKeys[route.path] || "workspace.tickets") }}</strong>
-        </div>
-        <div class="header-actions">
-          <QuickJump :items="quickItems" />
-          <span class="connection-label" :class="{ online: conn.isConnected, busy: conn.isBusy }"
-            ><i />{{
-              conn.isConnected
-                ? t("workspace.connected")
-                : conn.isBusy
-                  ? t("workspace.connecting")
-                  : t("workspace.disconnected")
-            }}</span
-          >
-          <span class="header-divider" />
-          <button
-            class="header-icon"
-            :title="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
-            :aria-label="theme.dark ? t('workspace.lightTheme') : t('workspace.darkTheme')"
-            @click="theme.toggle"
-          >
-            <AppIcon :name="theme.dark ? 'sun' : 'moon'" :size="18" />
-          </button>
-          <RouterLink
-            v-if="features.enabled('notice')"
-            class="header-icon"
-            to="/notices"
-            :title="t('workspace.notices')"
-            :aria-label="t('workspace.notices')"
-            ><AppIcon name="bell" :size="18"
-          /></RouterLink>
-          <RouterLink to="/account" class="avatar header-avatar" :aria-label="t('workspace.account')">{{
-            (auth.session?.email?.[0] || "S").toUpperCase()
-          }}</RouterLink>
-        </div>
+      <header v-if="compact" class="workspace-header">
+        <button
+          class="mobile-menu"
+          ref="menuButton"
+          :aria-label="t('workspace.openNav')"
+          aria-controls="workspace-navigation"
+          :aria-expanded="mobileOpen"
+          @click="openMenu"
+        >
+          <AppIcon name="menu" :size="20" />
+        </button>
+        <span class="header-brand"><BrandMark :size="26" />{{ features.config?.brand_name || "Sufe" }}</span>
+        <span class="connection-label" :class="statusTone" role="status"><i />{{ statusLabel }}</span>
       </header>
       <div v-if="isPreview" class="preview-banner">
-        <AppIcon name="info" :size="13" />{{ t("workspace.preview") }}
+        <AppIcon name="info" :size="14" />{{ t("workspace.preview") }}
       </div>
       <div v-if="background.nodesChanged && conn.isConnected" class="nodes-notice" role="status">
-        <AppIcon name="refresh" :size="14" /><span>{{ t("workspace.nodesChanged") }}</span
+        <AppIcon name="refresh" :size="15" /><span>{{ t("workspace.nodesChanged") }}</span
         ><button class="text-button" :disabled="reconnecting" @click="reconnectForNodes">
           {{ reconnecting ? t("workspace.reconnecting") : t("workspace.reconnect") }}</button
         ><button class="text-button muted" @click="background.nodesChanged = false">
@@ -329,21 +307,10 @@ function logout(){dialog.warning({title:t('workspace.logoutHeading'),content:t('
 </template>
 <style scoped>
 .app-layout {
-  --sidebar-width: 200px;
-  --workspace-pad: clamp(20px, 2.35vw, 38px);
-  --nav-surface: #192f27;
-  --nav-text: #eaf0e6;
-  --nav-secondary: #aec1b5;
-  --nav-line: #3a4c42;
-  --nav-active: #d4ecb4;
-  --nav-rim: #e6f1d333;
+  --sidebar-width: 208px;
+  --workspace-pad: clamp(20px, 2.5vw, 30px);
   display: flex;
   min-height: 100vh;
-}
-html[data-theme="dark"] .app-layout {
-  --nav-surface: #11231c;
-  --nav-line: #34473b;
-  --nav-active: #bedc9c;
 }
 .sidebar {
   position: fixed;
@@ -352,13 +319,12 @@ html[data-theme="dark"] .app-layout {
   display: flex;
   flex-direction: column;
   width: var(--sidebar-width);
-  padding: 0 14px;
-  background: var(--nav-surface);
-  color: var(--nav-text);
-  box-shadow: inset -1px 0 var(--nav-rim);
+  padding: 22px 14px 14px;
+  background: var(--side);
+  color: var(--text);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--nav-line) var(--nav-surface);
+  scrollbar-color: var(--border) transparent;
   overscroll-behavior: contain;
 }
 .sidebar > * {
@@ -368,224 +334,211 @@ html[data-theme="dark"] .app-layout {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 24px 9px 22px;
-  color: #f7faf2;
-  font-size: 25px;
-  font-weight: 700;
-  letter-spacing: -1.4px;
-  line-height: 1.1;
+  padding: 0 8px 20px;
+  color: var(--text);
+  font: 800 22px/1 var(--font-brand);
+  letter-spacing: -0.01em;
 }
-.brand > span:last-child {
+.brand > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding-block: 4px;
 }
-.brand-mark {
-  width: 31px;
-  height: 31px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: #223d2e;
-  background: var(--nav-active);
-  border-radius: 9px;
-}
-.sidebar-label {
-  color: var(--nav-secondary);
-  margin: 6px 10px 9px;
-  font-size: 10px;
-  line-height: 1.4;
-  font-weight: 600;
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
-}
-.sidebar-label.second {
-  margin-top: 23px;
-}
-.sidebar nav {
+.primary-nav {
   display: grid;
   gap: 3px;
 }
-.sidebar nav a,
-.help-link {
+.primary-nav a {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 0 11px;
-  min-height: 36px;
-  color: var(--nav-text);
-  border-radius: 6px;
-  font-size: 13px;
-  line-height: 1.4;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 13px;
+  color: var(--muted);
+  font-weight: 550;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.sidebar nav a svg,
-.help-link svg {
-  color: var(--nav-secondary);
+.primary-nav a svg {
   flex: none;
 }
-.sidebar nav a:hover,
-.help-link:hover,
-.help-link.active {
-  background: #ffffff0d;
-  color: white;
+.primary-nav a:hover {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--text);
 }
-.sidebar nav a.active {
-  border-radius: 10px;
-  background: var(--nav-active);
-  box-shadow: inset 0 1px #f7ffed80, inset 0 0 0 1px #d4eac399, 0 1px 3px #071c1515;
-  color: #1d3828;
+.primary-nav a.active {
+  background: var(--surface);
+  color: var(--text);
   font-weight: 650;
+  box-shadow: var(--shadow-raised);
 }
-.sidebar nav a.active svg {
-  color: inherit;
+.primary-nav a.active svg {
+  color: var(--primary);
 }
-.sidebar :is(a, button):focus-visible {
-  outline: 2px solid var(--nav-active);
-  outline-offset: 2px;
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
 }
 .sidebar-bottom {
   margin-top: auto;
-  padding-top: 24px;
+  padding-top: 20px;
 }
-.subscription-mini {
+.plan-mini {
   display: block;
-  color: var(--nav-text);
-  border: 1px solid var(--nav-line);
-  border-radius: 8px;
-  padding: 11px 10px;
-  margin: 0 0 8px;
-  background: #ffffff05;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  transition: transform 140ms ease;
 }
-.subscription-mini:hover {
-  background: #ffffff0c;
+.plan-mini:hover {
+  transform: translateY(-1px);
 }
-.subscription-title,
-.quota-line {
+.plan-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
-.subscription-title strong {
-  flex: 1;
+.plan-head strong {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.45;
+  font-weight: 700;
+}
+.plan-state {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 11.5px;
   font-weight: 600;
 }
-.subscription-title svg {
-  color: var(--nav-secondary);
+.plan-state.active {
+  background: var(--green-soft);
+  color: var(--green);
 }
-.quota-line {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 3px;
-  color: var(--nav-secondary);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.6;
+.plan-state.ended {
+  background: var(--red-soft);
+  color: var(--red);
 }
-.subscription-title + .quota-line {
-  margin-top: 7px;
-}
-.mini-track {
+.plan-track {
   display: block;
-  margin: 10px 0 6px;
-  height: 4px;
-  background: #45574c;
+  height: 7px;
+  margin: 11px 0 8px;
   border-radius: 4px;
+  background: var(--sunken);
   overflow: hidden;
 }
-.mini-track i {
+.plan-track i {
   display: block;
   height: 100%;
-  background: var(--nav-active);
-  border-radius: inherit;
+  min-width: 7px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--peach), var(--accent));
 }
-.help-link {
-  font-size: 12px;
+.plan-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
-.help-link svg:last-child {
-  margin-left: auto;
+.plan-head + .plan-line {
+  margin-top: 6px;
 }
-.sidebar-account {
-  border-top: 1px solid var(--nav-line);
-  margin-top: 9px;
-  padding: 13px 2px;
+.me {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 6px;
+  border-radius: 14px;
+  color: var(--text);
 }
-.account-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 1;
-  min-width: 0;
-  color: var(--nav-text);
-}
-.account-copy {
-  display: grid;
-  min-width: 0;
-}
-.account-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.account-copy small {
-  color: var(--nav-secondary);
-  font-size: 10px;
+.me:hover {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
 }
 .avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  line-height: 1;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-weight: 750;
+}
+.me-copy {
+  min-width: 0;
+  line-height: 1.3;
+}
+.me-copy strong,
+.me-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me-copy strong {
   font-size: 13px;
   font-weight: 650;
 }
-.account-link .avatar {
-  background: #405949;
-  color: #f1f7e9;
+.me-copy small {
+  color: var(--muted);
+  font-size: 11.5px;
 }
+.utilities {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 0 2px;
+}
+.utility,
 .drawer-close,
-.logout-button,
-.header-icon,
 .mobile-menu {
   display: inline-grid;
   place-items: center;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: inherit;
+  color: var(--muted);
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.logout-button {
-  width: 30px;
-  height: 34px;
-  color: var(--nav-secondary);
+.utility:hover,
+.drawer-close:hover,
+.mobile-menu:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.utility.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-raised);
 }
 .drawer-close {
   position: absolute;
-  top: 21px;
-  right: 13px;
-  width: 32px;
-  height: 32px;
-  color: var(--nav-text);
-}
-.logout-button:hover,
-.drawer-close:hover {
-  background: #ffffff12;
-  color: white;
+  top: 20px;
+  right: 12px;
 }
 .workspace {
   flex: 1;
@@ -594,106 +547,82 @@ html[data-theme="dark"] .app-layout {
   display: flex;
   flex-direction: column;
 }
+/* The top bar only exists in a narrow window, where the sidebar is a drawer. */
 .workspace-header {
   position: sticky;
-  top: 8px;
+  top: 0;
   z-index: 20;
-  flex-shrink: 0;
-  margin: 8px var(--workspace-pad);
-  min-height: 48px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 14px;
-  border-radius: 15px;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 12px 0 8px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(10px);
 }
-.breadcrumb,
-.header-actions {
-  display: flex;
+.header-brand {
+  display: inline-flex;
   align-items: center;
-}
-.breadcrumb {
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  font-size: 12px;
-}
-.breadcrumb-root,
-.breadcrumb-chevron {
-  color: var(--muted);
-}
-.breadcrumb strong {
-  font-weight: 600;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.header-actions {
-  gap: 4px;
-}
-.header-icon,
-.mobile-menu {
-  width: 34px;
-  height: 34px;
-  color: var(--muted);
-}
-.header-icon:hover,
-.mobile-menu:hover {
-  background: var(--surface-soft);
-  color: var(--text);
-}
-.header-avatar {
-  width: 28px;
-  height: 28px;
-  margin-left: 5px;
-  background: var(--accent-soft);
-  color: var(--primary);
-}
-.header-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 6px;
-  background: var(--border);
+  font: 800 18px/1 var(--font-brand);
 }
 .connection-label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-left: 8px;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 500;
+  margin-left: auto;
+  padding: 0 11px;
+  height: 28px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.connection-label.wide {
+  display: flex;
+  margin: 0 0 10px;
+  height: 32px;
+  padding: 0 12px;
 }
 .connection-label i {
   width: 7px;
   height: 7px;
-  border: 1.5px solid currentColor;
   border-radius: 50%;
+  background: var(--faint);
 }
 .connection-label.online {
+  background: var(--green-soft);
   color: var(--green);
 }
-.connection-label.online i,
+.connection-label.online i {
+  background: var(--green-dot);
+}
+.connection-label.busy {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
 .connection-label.busy i {
   background: currentColor;
 }
-.connection-label.busy {
-  color: var(--warning);
-}
-.mobile-menu {
-  display: none;
-}
 .workspace-content {
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  max-width: 1540px;
+  max-width: 1480px;
   min-width: 0;
   margin: 0 auto;
-  padding: 26px var(--workspace-pad) 36px;
+  padding: 26px var(--workspace-pad) 28px;
   flex: 1;
 }
-.workspace :deep(:focus-visible) {
-  scroll-margin-block-start: 72px;
+/* Pages keep their natural height; the home page may grow to fill the window. */
+.workspace-content > :deep(*) {
+  flex: 0 0 auto;
+}
+.workspace-content > :deep(.dashboard) {
+  flex: 1 0 auto;
 }
 .workspace-content:focus {
   outline: none;
@@ -702,15 +631,16 @@ html[data-theme="dark"] .app-layout {
 .nodes-notice {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px var(--workspace-pad);
-  font-size: 11px;
+  gap: 8px;
+  margin: 12px var(--workspace-pad) -10px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
   line-height: 1.5;
 }
 .preview-banner {
+  background: var(--sunken);
   color: var(--muted);
-  background: var(--surface-soft);
-  border-bottom: 1px solid var(--border);
 }
 .preview-banner svg,
 .nodes-notice svg {
@@ -725,7 +655,10 @@ html[data-theme="dark"] .app-layout {
   margin-right: auto;
 }
 .nodes-notice .text-button {
-  font-size: 11px;
+  font-size: 12.5px;
+}
+.nodes-notice .text-button.muted {
+  color: var(--muted);
 }
 .support-notice {
   position: fixed;
@@ -736,19 +669,18 @@ html[data-theme="dark"] .app-layout {
   align-items: center;
   gap: 12px;
   padding: 13px 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--surface);
   color: var(--primary);
-  box-shadow: 0 4px 20px #10271820;
-  font-size: 12px;
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
   max-width: calc(100vw - 36px);
 }
 .support-notice small {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   max-width: 240px;
   overflow: hidden;
   white-space: nowrap;
@@ -758,18 +690,20 @@ html[data-theme="dark"] .app-layout {
   position: fixed;
   inset: 0;
   z-index: 39;
-  background: #0b201766;
+  background: rgba(58, 46, 40, 0.38);
 }
-@media (max-height: 740px) {
-  .brand {
-    padding-top: 18px;
-    padding-bottom: 18px;
+@media (max-height: 700px) {
+  .sidebar {
+    padding-top: 16px;
   }
-  .sidebar-label.second {
-    margin-top: 18px;
+  .brand {
+    padding-bottom: 14px;
+  }
+  .primary-nav a {
+    min-height: 38px;
   }
   .sidebar-bottom {
-    padding-top: 14px;
+    padding-top: 12px;
   }
 }
 @media (max-width: 760px) {
@@ -780,11 +714,12 @@ html[data-theme="dark"] .app-layout {
     --workspace-pad: 16px;
   }
   .sidebar {
-    width: 232px;
+    width: 240px;
     max-width: calc(100vw - 40px);
     transform: translateX(-100%);
     visibility: hidden;
-    transition: transform 0.16s;
+    transition: transform 0.18s ease;
+    box-shadow: var(--shadow-float);
   }
   .sidebar.open {
     transform: translateX(0);
@@ -796,45 +731,25 @@ html[data-theme="dark"] .app-layout {
   .workspace {
     margin-left: 0;
   }
-  .workspace-header {
-    top: 6px;
-    min-height: 44px;
-    margin: 6px 8px;
-    padding-inline: 7px;
-    border-radius: 13px;
+  .workspace :deep(:focus-visible) {
+    scroll-margin-block-start: 64px;
   }
   .workspace-content {
-    padding-top: 20px;
+    padding-top: 14px;
   }
-  .breadcrumb {
-    gap: 5px;
-  }
-  .breadcrumb-root,
-  .breadcrumb-chevron,
-  .header-divider {
-    display: none;
-  }
-  .mobile-menu {
-    display: inline-grid;
-  }
-  .connection-label {
-    font-size: 10px;
-    margin-right: 4px;
-  }
-  .preview-banner {
-    font-size: 10px;
-  }
-}
-@media (max-width: 390px) {
-  .connection-label {
-    display: none;
+  .preview-banner,
+  .nodes-notice {
+    margin-top: 6px;
+    margin-bottom: 0;
+    font-size: 11.5px;
   }
 }
 @media (forced-colors: active) {
   .sidebar {
     border-inline-end: 1px solid CanvasText;
   }
-  .sidebar nav a.active {
+  .primary-nav a.active,
+  .utility.active {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }

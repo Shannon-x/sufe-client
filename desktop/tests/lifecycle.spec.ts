@@ -61,13 +61,13 @@ test('disabled features block direct routes but keep existing orders accessible'
   await setup(page, { purchase: false, tickets: false, custom_rules: false, notice: false, gift_card: false, invite: false });
   await goto(page, '/plans');
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByRole('link', { name: '订阅套餐', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '我的订单', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '套餐', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '订单', exact: true })).toBeVisible();
   for (const path of ['/tickets', '/tickets/1', '/rules', '/notices']) {
     await page.evaluate(path => { location.hash = path; }, path);
     await expect(page).toHaveURL(/#\/$/);
   }
-  await page.getByRole('link', { name: '我的订单', exact: true }).click();
+  await page.getByRole('link', { name: '订单', exact: true }).click();
   await expect(page).toHaveURL(/#\/orders$/);
   await page.evaluate(() => { location.hash = '/account'; });
   await expect(page.getByRole('heading', { name: '我的账户' })).toBeVisible();

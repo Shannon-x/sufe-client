@@ -6,7 +6,6 @@ import { useRouter, useRoute } from "vue-router";
 import { isDesktop, listen } from "@/platform";
 import { api } from "@/api";
 import { notifyInBackground } from "@/utils/notify";
-import { useLiquidHighlight } from "@/utils/useLiquidHighlight";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import AuthLayout from "@/components/AuthLayout.vue";
 import {
@@ -32,7 +31,6 @@ import { isRouteEnabled } from "@/router";
 import type { OutboundMode, TraySnapshot, TunnelMode, WindowLayout } from "@/types";
 
 const AppShell = defineAsyncComponent(() => import("@/components/AppShell.vue"));
-useLiquidHighlight();
 const { t, locale } = useI18n();
 const theme = useThemeStore();
 const auth = useAuthStore();
@@ -58,31 +56,85 @@ watch(() => [features.config, route.name], () => {
 });
 
 const naiveTheme = computed(() => (theme.dark ? darkTheme : null));
-const themeOverrides = computed(() => ({
-  common: {
-    primaryColor: theme.dark ? '#a0d8b3' : '#1f6046',
-    primaryColorHover: theme.dark ? '#b9e6c5' : '#164b36',
-    primaryColorPressed: theme.dark ? '#84c59b' : '#123c2b',
-    primaryColorSuppl: theme.dark ? '#a0d8b3' : '#1f6046',
-    textColorBase: theme.dark ? '#eef2e9' : '#1c2823',
-    bodyColor: theme.dark ? '#171e1b' : '#f6f6f1',
-    cardColor: theme.dark ? '#1d2722' : '#fffffc',
-    popoverColor: theme.dark ? '#25302a' : '#fffffc',
-    borderColor: theme.dark ? '#39473e' : '#d6dcd3',
-    borderRadius: '6px',
-    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-  },
-  Card: { borderRadius: '8px' },
-  Button: {
-    borderRadiusMedium: '6px',
-    heightMedium: '36px',
-    textColorPrimary: theme.dark ? '#123522' : '#fff',
-    textColorHoverPrimary: theme.dark ? '#123522' : '#fff',
-    textColorPressedPrimary: theme.dark ? '#123522' : '#fff',
-    textColorFocusPrimary: theme.dark ? '#123522' : '#fff',
-  },
-  Input: { heightLarge: '42px' },
-}));
+// Naive UI still draws the forms, dialogs and tables on the pages that have
+// not been rebuilt yet. These overrides give it the same warm palette as
+// styles/design.css. Naive does colour maths on these values, so they have to
+// be literal colours rather than var(--token) references.
+const themeOverrides = computed(() => {
+  const c = theme.dark
+    ? { bg: '#1d1815', surface: '#2a2320', sunken: '#221c19', border: '#3b312c', line: '#4a3e37', text: '#f6ede3', muted: '#c0aea0',
+        primary: '#f6ab89', primaryHover: '#fbc3a8', primaryPressed: '#e89a78', fill: '#f2a680', fillHover: '#f7b794', fillPressed: '#e6966f',
+        success: '#9fd3b2', warning: '#ecc88a', error: '#ffaaa3', info: '#a9c8da' }
+    : { bg: '#faf4ea', surface: '#fffdf9', sunken: '#f6eee2', border: '#efe4d4', line: '#e6d8c5', text: '#3a2e28', muted: '#756358',
+        primary: '#b4472a', primaryHover: '#983a20', primaryPressed: '#83321b', fill: '#f7b790', fillHover: '#f9c4a2', fillPressed: '#f2a67b',
+        success: '#356b4e', warning: '#7a5a1e', error: '#a5372f', info: '#44657a' };
+  const onFill = '#4a2415';
+  return {
+    common: {
+      primaryColor: c.primary,
+      primaryColorHover: c.primaryHover,
+      primaryColorPressed: c.primaryPressed,
+      primaryColorSuppl: c.primary,
+      successColor: c.success, successColorHover: c.success, successColorPressed: c.success, successColorSuppl: c.success,
+      warningColor: c.warning, warningColorHover: c.warning, warningColorPressed: c.warning, warningColorSuppl: c.warning,
+      errorColor: c.error, errorColorHover: c.error, errorColorPressed: c.error, errorColorSuppl: c.error,
+      infoColor: c.info, infoColorHover: c.info, infoColorPressed: c.info, infoColorSuppl: c.info,
+      textColorBase: c.text,
+      textColor1: c.text,
+      textColor2: c.text,
+      textColor3: c.muted,
+      placeholderColor: c.muted,
+      bodyColor: c.bg,
+      cardColor: c.surface,
+      modalColor: c.surface,
+      popoverColor: c.surface,
+      tableColor: c.surface,
+      inputColor: c.surface,
+      actionColor: c.sunken,
+      hoverColor: c.sunken,
+      borderColor: c.line,
+      dividerColor: c.border,
+      borderRadius: '12px',
+      borderRadiusSmall: '10px',
+      heightMedium: '40px',
+      heightLarge: '48px',
+      fontWeightStrong: '650',
+      fontFamily: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+    },
+    Card: { borderRadius: '20px', borderColor: c.border },
+    Dialog: { borderRadius: '20px' },
+    Button: {
+      fontWeight: '650',
+      borderRadiusSmall: '10px',
+      borderRadiusMedium: '12px',
+      borderRadiusLarge: '15px',
+      colorPrimary: c.fill,
+      colorHoverPrimary: c.fillHover,
+      colorPressedPrimary: c.fillPressed,
+      colorFocusPrimary: c.fillHover,
+      colorDisabledPrimary: c.fill,
+      borderPrimary: '1px solid transparent',
+      borderHoverPrimary: '1px solid transparent',
+      borderPressedPrimary: '1px solid transparent',
+      borderFocusPrimary: '1px solid transparent',
+      borderDisabledPrimary: '1px solid transparent',
+      textColorPrimary: onFill,
+      textColorHoverPrimary: onFill,
+      textColorPressedPrimary: onFill,
+      textColorFocusPrimary: onFill,
+      textColorDisabledPrimary: onFill,
+      rippleColorPrimary: c.fill,
+    },
+    Input: {
+      borderRadius: '14px',
+      border: `1px solid ${c.line}`,
+      borderHover: `1px solid ${theme.dark ? '#75655a' : '#f0c3a2'}`,
+      borderFocus: '1px solid #ee8262',
+      boxShadowFocus: '0 0 0 4px rgba(238, 130, 98, .16)',
+      caretColor: c.primary,
+    },
+  };
+});
 
 // Tray menu → store/router. Keeping the action logic in the store (not the
 // Rust tray handler) means auth/kernel-readiness checks live in one place.

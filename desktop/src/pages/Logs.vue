@@ -75,7 +75,12 @@ onUnmounted(() => {
 
 <template>
   <section>
-    <header class="page-heading"><h1>{{ t('logs') }}</h1></header>
+    <header class="page-heading">
+      <div>
+        <RouterLink to="/settings" class="back-link"><AppIcon name="chevron" :size="14" />{{ $t('workspace.settings') }}</RouterLink>
+        <h1>{{ t('logs') }}</h1>
+      </div>
+    </header>
     <div class="panel">
       <div class="toolbar">
         <label>{{ t('level') }}
@@ -104,6 +109,21 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.back-link svg {
+  rotate: 180deg;
+}
+.back-link:hover {
+  color: var(--primary);
+}
 .toolbar, label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 label { font-size: 13px; }
 select.field { width: auto; }

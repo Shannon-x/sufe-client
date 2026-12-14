@@ -51,7 +51,7 @@ test("English persists and localizes every workspace route, form labels and chec
   await expect(page.getByRole("combobox", { name: "Language", exact: true })).toHaveValue("en-US");
   const views = [
     ["/", "Ready to connect"], ["/nodes", "Nodes"], ["/plans", "Plan 1"], ["/orders", "Order history"],
-    ["/rules", "Routing rules"], ["/connections", "Connections"], ["/logs", "Runtime logs"],
+    ["/rules", "Routing rules"], ["/logs", "Runtime logs"],
     ["/notices", "Maintenance schedule"], ["/account", "My account"], ["/support", "How can we help?"],
     ["/tickets", "Support tickets"], ["/tickets/1", "Billing question"],
   ];

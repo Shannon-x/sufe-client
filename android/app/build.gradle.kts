@@ -32,8 +32,8 @@ android {
         applicationId = "com.xboard.client"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         // API endpoints and feature policy are embedded in the Rust core
         // through SUFE_DEPLOYMENT_JSON. AppContainer uses Client.forDeployment.

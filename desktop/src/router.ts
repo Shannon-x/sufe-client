@@ -48,12 +48,6 @@ export const router = createRouter({
     { path: "/account", name: "account", component: () => import("@/pages/Account.vue"), meta: { requiresAuth: true } },
     { path: "/support", name: "support", component: () => import("@/pages/Support.vue"), meta: { requiresAuth: true } },
     {
-      path: "/connections",
-      name: "connections",
-      component: () => import("@/pages/Connections.vue"),
-      meta: { requiresAuth: true },
-    },
-    {
       path: "/logs",
       name: "logs",
       component: () => import("@/pages/Logs.vue"),

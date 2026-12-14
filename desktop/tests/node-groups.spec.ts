@@ -59,7 +59,7 @@ test("an offline selection takes effect on the next connection", async ({
     .locator(".node-main")
     .filter({ hasText: "日本 · 东京 01" })
     .click();
-  await page.getByRole("link", { name: "总览", exact: true }).click();
+  await page.getByRole("link", { name: "首页", exact: true }).click();
   await page.getByRole("button", { name: "立即连接", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "断开连接", exact: true }),

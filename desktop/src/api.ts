@@ -1,7 +1,6 @@
 import { invoke } from "@/platform";
 import type {
   CheckoutResponse,
-  ConnectionItem,
   ConnectionState,
   CouponCheckResult,
   RuleItem,
@@ -113,10 +112,6 @@ export const api = {
   resolveNodeGeoBatch: () =>
     invoke<Record<string, NodeGeo>>("resolve_node_geo_batch"),
   currentTraffic: () => invoke<TrafficStats>("current_traffic"),
-  // Observability (Connections / Rules pages).
-  connections: () => invoke<ConnectionItem[]>("connections"),
-  closeConnection: (id: string) => invoke<void>("close_connection", { id }),
-  closeAllConnections: () => invoke<void>("close_all_connections"),
   rules: () => invoke<RuleItem[]>("rules"),
   // Reliability.
   reconnect: () => invoke<ConnectionState>("reconnect"),

@@ -1,30 +1,69 @@
-# 从公开参考到 Sufe 桌面界面
+# Sufe 桌面界面：暖色、柔和、简约
 
-**先选一个操作。** 以「打开总览，确认当前线路，再切换节点」为例，用户依次需要看到连接状态、当前节点和切换入口。画草图时先放这三项，再决定地图的尺寸。Mullvad 桌面端可用来观察地图与连接操作的主次，Impeccable 可用来复查字号、对比度和多余装饰。这两项是设计参考。 [Mullvad 桌面源码](https://github.com/mullvad/mullvadvpn-app/tree/main/desktop) · [Impeccable](https://impeccable.style/)
+这份说明对应 2026 年 12 月的界面改版，写给之后要改界面的人：颜色和圆角从哪里取，logo 怎么换，地图怎么画，哪些功能被收起来了。
 
-## 把交互落到组件
+## 一种材质，三档圆角
 
-| 页面需求 | 实际使用的依赖 | 在 Sufe 中看哪里 |
+界面只有一种材质：米色底上的暖白卡片，靠一层很淡的暖色阴影分层，不画边框。所有颜色、阴影和圆角都是 [主题变量](../desktop/src/styles/design.css) 里的变量，页面里不要再写颜色值。
+
+| 用途 | 变量 | 说明 |
 | --- | --- | --- |
-| 总览显示节点的大致位置 | world-atlas 提供国界数据，topojson-client 转换地理轮廓 | 地图组件按节点名称推断地区，分别绘制可用节点和当前选择。[地图](../desktop/src/components/NetworkMap.vue) · [地区匹配](../desktop/src/utils/geo.ts) |
-| 工具栏的搜索、刷新、日志图标保持一致 | Tabler Icons 的 Vue 包 | 通过统一的图标组件选择图形。只有图标的按钮由按钮本身提供可读名称。[图标组件](../desktop/src/components/AppIcon.vue) · [连接监控](../desktop/src/pages/Connections.vue) |
-| 快速跳转支持键盘操作 | Reka UI 的 Dialog 与 Combobox | Ctrl+K 或 macOS 的 ⌘K 打开搜索，输入页面名，按 Enter 跳转。Esc 关闭弹窗。[快速跳转](../desktop/src/components/QuickJump.vue) |
-| 操作完成后给出反馈 | Vue Sonner | 复制邀请代码后显示短提示。结账的待付款、开通中、已完成等状态则留在订单界面，方便继续操作。[账户](../desktop/src/pages/Account.vue) · [结账](../desktop/src/components/PurchaseModal.vue) |
+| 页面底、侧栏、卡片、凹陷区 | `--bg` `--side` `--surface` `--sunken` | 由深到浅只有这四层 |
+| 正文、次要文字 | `--text` `--muted` | 在四层底色上对比度都不低于 4.5:1 |
+| 装饰性图标 | `--faint` | 对比度不够正文标准，只能用在图标上 |
+| 强调色（文字、图标、焦点框） | `--primary` | 深珊瑚色，可以当文字用 |
+| 强调色（填充） | `--accent` | 亮珊瑚色。白字压在上面只有 2.6:1，所以**主按钮用杏色渐变配深棕字**（`.button.primary`），不要用白字 |
+| 状态 | `--green` `--warning` `--red` `--sky` 和各自的 `-soft` | 深色当文字，`-soft` 当底 |
+| 圆角 | `--r-lg` `--r-md` `--r-sm` | 24 / 16 / 12，卡片、内嵌块、控件各用一档 |
 
-库名及版本可以在仓库中核对。 [依赖清单](../desktop/package.json) · [Tabler Icons](https://tabler.io/icons) · [Reka UI](https://reka-ui.com/) · [Vue Sonner](https://vue-sonner.vercel.app/) · [world-atlas](https://github.com/topojson/world-atlas)
+浅色和深色主题共用同一套变量名，深色主题的取值在同一个文件的 `:root[data-theme="dark"]` 里。拉丁字母和数字用 Plus Jakarta Sans，品牌字样用 Nunito，中文用系统字体。
 
-## 用状态决定样式，再验证
+## Logo
 
-观察液态玻璃时，看地图经纬线穿过连接控件的地方。面板的弧形边缘会偏折底图，中央文字保持清晰。移动鼠标可以看到边缘反光跟随，切换出站模式可以看到透镜滑向新的选项。启用「减少动态效果」会停用跟随与弹性动画，启用「减少透明度」或高对比度会使用实色控件。[折射实现](../desktop/src/components/GlassRefraction.vue) · [材质样式](../desktop/src/styles/design.css) · [交互测试](../desktop/tests/glass-material.spec.ts)
+Logo 是「暖流」：暖色圆角方块上一笔写成的字母 S，尾端渐淡。它只有一个来源：[brand/mark.ts](../desktop/src/brand/mark.ts)。侧栏和登录页通过 [BrandMark 组件](../desktop/src/components/BrandMark.vue) 画它；应用图标、托盘图标和网页图标由脚本从同一份图形生成。改了图形之后在 `desktop/` 里执行：
 
-1. **配色。** 页面背景用 `--bg`，内容区用 `--surface`，正文用 `--text`。例如套餐页在纸色底上直接展示名称、流量和价格，当前套餐用松绿色边线和文字标记。浅色与深色主题共用组件。[主题变量](../desktop/src/styles/design.css) · [套餐页](../desktop/src/pages/Plans.vue)
-2. **状态。** 列出用户能观察到的变化。地图可显示已选节点，连接状态另由连接数据驱动。结账页收到付款确认后应先显示「正在开通」，收到最终状态才显示「订阅已就绪」。[总览](../desktop/src/pages/Dashboard.vue) · [支付回归测试](../desktop/tests/commerce.spec.ts)
-3. **测试。** 实际按一次快捷键、切换一次主题，再缩小窗口。自动化检查快速跳转的焦点、深色套餐卡的文字对比度、手机宽度下进入工单详情的键盘操作。[键盘导航测试](../desktop/tests/workspace-layout.spec.ts) · [主题和语言测试](../desktop/tests/language.spec.ts)
+```bash
+node --experimental-strip-types scripts/brand-icons.mjs
+```
 
-在本云环境的仓库根目录执行以下命令可复查这些交互。支付流程使用模拟订单。
+它会重写 `brand/app-icon.svg`、`public/favicon.svg` 和 `src-tauri/icons/` 下的全部尺寸。Android 和 iOS 原生工程里的图标不在这个脚本的范围内。
+
+## 地图
+
+首页的地图由 [NodeMap 组件](../desktop/src/components/NodeMap.vue) 提供，底下是 MapLibre GL JS（[场景代码](../desktop/src/components/map/nodeMap.ts)）。
+
+- **数据随应用打包，不联网。** 海岸线来自 Natural Earth（经 world-atlas 的 `land-50m`），断网、被墙、还没连接时地图都一样。没有国界和国名：地图只回答「线路在哪」。
+- **位置是按线路名称推断的。** [地区匹配](../desktop/src/utils/geo.ts) 从「日本 · 东京 01」这样的名称里认出地点，同一地点的线路合成一个圆点。点圆点会选中那里延迟最低的一条线路。
+- **没有 WebGL 时自动退回静态地图。** 少数 Linux 显卡驱动下网页视图不提供 WebGL，这时改用 [StaticMap](../desktop/src/components/map/StaticMap.vue) 画同一批圆点，不能拖动缩放，但仍可点选。
+- 跨越日期变更线的海岸线要先把经度「展开」再交给地图，否则会出现横穿全图的线。`nodeMap.ts` 和 `StaticMap.vue` 里各有一处 `unwrap`。
+
+## 导航和被收起来的功能
+
+侧栏只有日常要用的页面：首页、节点、套餐、订单、分流规则、账户、帮助（后三项按面板开关显示）。设置、公告、主题、退出是侧栏底部的一排图标。连接状态固定显示在侧栏底部，所以在任何页面都能看到是否已连接；窄窗口下侧栏收成抽屉，状态移到顶栏。
+
+- **连接监控**和**快速跳转（Ctrl+K）**已删除。
+- **运行日志**和**网络检测**收进「设置 › 诊断」。日志页的地址仍是 `/logs`，托盘菜单和报错提示里的链接照常可用。
+- 首页不再有流量趋势图、订阅卡片和推荐线路：套餐和用量在侧栏底部，线路在节点页。
+
+## 组件
+
+| 需求 | 使用的依赖 |
+| --- | --- |
+| 图标 | Tabler Icons，统一经过 [AppIcon](../desktop/src/components/AppIcon.vue) |
+| 操作反馈 | Vue Sonner |
+| 无障碍的基础交互件 | Reka UI |
+| 表单、对话框、表格（尚未重做的页面） | Naive UI，颜色由 [App.vue](../desktop/src/App.vue) 里的 `themeOverrides` 对齐到上面的变量 |
+| 地图 | MapLibre GL JS、world-atlas、topojson-client |
+
+新做或重做的页面直接用 `design.css` 里的 `.panel`、`.button`、`.icon-button`、`.badge`、`.field` 等基础样式，不再新增 Naive UI 的用法。随应用分发的第三方字体和地图引擎的许可证在 [THIRD-PARTY-NOTICES.txt](../desktop/public/THIRD-PARTY-NOTICES.txt)。
+
+## 验证
 
 ```bash
 cd desktop
 npm ci --replace-registry-host=always --registry=https://registry.npmjs.org --no-audit --no-fund
-CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium npx playwright test tests/workspace-layout.spec.ts tests/language.spec.ts tests/commerce.spec.ts
+npm run test:unit && npm run build
+npx playwright test --trace off
 ```
+
+`http://127.0.0.1:1420/?preview=1#/` 是带示例数据的预览，不需要账号。和这次改版直接相关的测试：[首页与地图](../desktop/tests/home.spec.ts) · [侧栏与键盘操作](../desktop/tests/workspace-layout.spec.ts) · [主题和语言](../desktop/tests/language.spec.ts) · [网络检测](../desktop/tests/network-diagnostics.spec.ts)

@@ -75,3 +75,11 @@ export function locateNode(name: string): GeoPoint | null {
   const { keys: _keys, ...point } = hit;
   return point;
 }
+
+/** What to call a place on screen: "Tokyo" in English, "东京" in Chinese.
+ *  Each alias lists its Chinese name first, which is more exact than the
+ *  country ("日本") when one country has several places. */
+export function placeName(point: GeoPoint, locale: string): string {
+  if (locale === "en-US") return point.label;
+  return GEO_ALIASES.find((entry) => entry.label === point.label)?.keys[0] ?? point.country;
+}
