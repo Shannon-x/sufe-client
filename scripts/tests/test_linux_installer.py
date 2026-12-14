@@ -43,6 +43,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.bin.mkdir()
         self.destdir = self.root / 'protected'
         self.dest = self.destdir / 'mihomo'
+        self.upgrade = self.destdir / 'mihomo-upgrade'
         self.source = self.root / 'bundled-kernel'
         self.source.write_bytes(b'known kernel snapshot')
         self.digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
@@ -57,17 +58,31 @@ class LinuxInstallerTests(unittest.TestCase):
             path = self.bin / name
             path.write_text('#!/bin/sh\n' + body, newline='\n', encoding='utf-8')
             path.chmod(0o755)
-        source = SCRIPT.read_text(encoding="utf-8").replace('@SUFE_KERNEL_SHA256@', self.digest)
+        self.script = self.root / 'installer.sh'
+        self.log = self.root / 'cap.log'
+        self.write_installer()
+
+    def write_installer(self, name='mihomo', digest=None):
+        """Fill in the two values the desktop app substitutes (digest and
+        destination name) and point the script at the isolated filesystem."""
+        replacements = [
+            ('@SUFE_KERNEL_SHA256@', self.digest if digest is None else digest),
+            ('@SUFE_KERNEL_NAME@', name),
+            ('PATH=/usr/sbin:/usr/bin:/sbin:/bin', f'PATH="{posix(self.bin)}:/usr/bin:/bin"'),
+            ('DEST_DIR=/usr/local/lib/sufe', f'DEST_DIR="{posix(self.destdir)}"'),
+            ('for directory in / /usr /usr/local /usr/local/lib;', f'for directory in "{posix(self.root)}";'),
+        ]
         # MSYS dd lacks Linux O_NOFOLLOW/O_NONBLOCK. Keep real hardened flags
         # on Linux CI; Windows exercises copy/hash/atomic-replacement decisions.
-        if os.name == 'nt': source = source.replace('iflag=nofollow,nonblock,fullblock', 'iflag=fullblock')
-        source = source.replace('PATH=/usr/sbin:/usr/bin:/sbin:/bin', f'PATH="{posix(self.bin)}:/usr/bin:/bin"')
-        source = source.replace('DEST_DIR=/usr/local/lib/sufe', f'DEST_DIR="{posix(self.destdir)}"')
-        source = source.replace('DEST=/usr/local/lib/sufe/mihomo', f'DEST="{posix(self.dest)}"')
-        source = source.replace('for directory in / /usr /usr/local /usr/local/lib;', f'for directory in "{posix(self.root)}";')
-        self.script = self.root / 'installer.sh'
+        if os.name == 'nt': replacements.append(('iflag=nofollow,nonblock,fullblock', 'iflag=fullblock'))
+        source = SCRIPT.read_text(encoding="utf-8")
+        for old, new in replacements:
+            # A substitution that silently stops matching would either leave the
+            # script aimed at the real system paths or make every case fail for
+            # an unrelated reason, so a changed script must fail loudly here.
+            self.assertEqual(source.count(old), 1, f'installer no longer contains exactly one {old!r}')
+            source = source.replace(old, new)
         self.script.write_text(source, newline='\n', encoding='utf-8')
-        self.log = self.root / 'cap.log'
 
     def run_installer(self, **env):
         if sys.platform == 'darwin': self.skipTest('GNU/Linux installer runs on Linux CI; pure Rust decoder checks still run on macOS')
@@ -109,14 +124,62 @@ class LinuxInstallerTests(unittest.TestCase):
     def test_unsafe_ancestor_permissions_fail_closed(self):
         result = self.run_installer(TEST_MODE='777')
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn('writable by other users', result.stderr)
         self.assertFalse(self.dest.exists())
         self.assertFalse(self.log.exists())
 
     def test_nonroot_ancestor_fails_closed(self):
         result = self.run_installer(TEST_OWNER='1000')
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn('not root-owned', result.stderr)
         self.assertFalse(self.dest.exists())
         self.assertFalse(self.log.exists())
+
+    def test_upgrade_is_installed_beside_the_bundled_kernel(self):
+        self.destdir.mkdir()
+        self.dest.write_bytes(b'bundled kernel')
+        self.write_installer(name='mihomo-upgrade')
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.upgrade.read_bytes(), self.source.read_bytes())
+        self.assertEqual(self.dest.read_bytes(), b'bundled kernel')
+        self.assertIn('cap_net_admin,cap_net_bind_service+ep', self.log.read_text(encoding="utf-8"))
+        self.assertEqual(list(self.destdir.glob('.mihomo.*')), [])
+
+    def test_upgrade_hash_mismatch_keeps_both_kernels(self):
+        self.destdir.mkdir()
+        self.dest.write_bytes(b'bundled kernel')
+        self.upgrade.write_bytes(b'previous upgrade')
+        self.source.write_bytes(b'tampered source')
+        self.write_installer(name='mihomo-upgrade')
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('checksum mismatch', result.stderr)
+        self.assertEqual(self.upgrade.read_bytes(), b'previous upgrade')
+        self.assertEqual(self.dest.read_bytes(), b'bundled kernel')
+        self.assertFalse(self.log.exists())
+        self.assertEqual(list(self.destdir.glob('.mihomo.*')), [])
+
+    def test_unknown_destination_is_rejected_before_any_write(self):
+        for name in ('', '../mihomo', 'mihomo/../../escape', 'mihomo.bak', '@SUFE_KERNEL_NAME@'):
+            with self.subTest(name=name):
+                self.write_installer(name=name)
+                result = self.run_installer()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Invalid kernel destination', result.stderr)
+                self.assertFalse(self.destdir.exists())
+                self.assertFalse(self.log.exists())
+
+    def test_malformed_digest_is_rejected_before_any_write(self):
+        self.assertNotEqual(self.digest, self.digest.upper())
+        for digest in ('', self.digest[:-1], self.digest + '0', self.digest.upper(), self.digest[:-1] + 'g', '@SUFE_KERNEL_SHA256@'):
+            with self.subTest(digest=digest):
+                self.write_installer(digest=digest)
+                result = self.run_installer()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Invalid kernel digest', result.stderr)
+                self.assertFalse(self.destdir.exists())
+                self.assertFalse(self.log.exists())
 
     def test_actual_rust_capability_and_consent_decoders(self):
         if not shutil.which('rustc'): self.skipTest('rustc required')
