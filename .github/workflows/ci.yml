@@ -52,6 +52,13 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 
+      # Same command as the packaging workflow's "Test pinned downloads and
+      # Linux installation decisions" step. That workflow only runs after a
+      # merge to main, so run it here too: a change to an installer script that
+      # forgets its test must fail on the pull request, not after the merge.
+      - name: Test installer and packaging scripts
+        run: python3 -m unittest discover -s scripts/tests -v
+
       - name: cargo clippy
         run: cargo clippy --locked -p xboard-core --all-features -- -D warnings
 
