@@ -69,9 +69,9 @@ unzip ~/下载/Sufe-x86_64-unknown-linux-gnu-*.zip    # 英文系统是 ~/Downlo
 sha256sum -c SHA256SUMS
 ```
 
-应该看到两行 `成功`（或 `OK`），分别是 `Sufe_0.2.0_amd64.deb` 和 `Sufe_0.2.0_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
+应该看到两行 `成功`（或 `OK`），分别是 `Sufe_0.3.0_amd64.deb` 和 `Sufe_0.3.0_amd64.AppImage`。目录里的 `verification.txt` 记录了这个包对应的代码版本，不用管它。
 
-> 下载后请核对设置页中的桌面版本。本轮试用包为 0.2.0，历史构建的文件名和版本号可能不同。
+> 下载后请核对设置页中的桌面版本。本轮试用包为 0.3.0，历史构建的文件名和版本号可能不同。
 
 ---
 
@@ -83,7 +83,7 @@ sha256sum -c SHA256SUMS
 
 ```bash
 cd ~/sufe-test
-sudo apt install ./Sufe_0.2.0_amd64.deb
+sudo apt install ./Sufe_0.3.0_amd64.deb
 ```
 
 装完检查：
@@ -98,8 +98,8 @@ getcap /usr/bin/mihomo
 
 ```bash
 mkdir -p ~/Applications
-cp ~/sufe-test/Sufe_0.2.0_amd64.AppImage ~/Applications/
-chmod +x ~/Applications/Sufe_0.2.0_amd64.AppImage
+cp ~/sufe-test/Sufe_0.3.0_amd64.AppImage ~/Applications/
+chmod +x ~/Applications/Sufe_0.3.0_amd64.AppImage
 ```
 
 - 放在**不含空格和中文**的路径下（比如上面的 `~/Applications`），并且测试开机自启后**不要再移动这个文件**，否则开机自启会找不到它。
@@ -115,7 +115,7 @@ chmod +x ~/Applications/Sufe_0.2.0_amd64.AppImage
 xboard-desktop 2>&1 | tee ~/sufe-test/sufe.log
 
 # AppImage
-~/Applications/Sufe_0.2.0_amd64.AppImage 2>&1 | tee ~/sufe-test/sufe.log
+~/Applications/Sufe_0.3.0_amd64.AppImage 2>&1 | tee ~/sufe-test/sufe.log
 ```
 
 窗口打开后**一片空白或花屏**的话，先退出，改用下面的方式启动再试，并在反馈里注明用了这个办法：
@@ -135,7 +135,7 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 xboard-desktop 2>&1 | tee ~/sufe-test/sufe.log
 **步骤**：按 2.3 启动客户端，用测试账号登录。
 
 **应该看到**：
-- 登录成功，进入「总览」页，显示套餐名、到期时间和已用流量。
+- 登录成功，进入「首页」，左侧栏下方显示套餐名、到期时间和已用流量。
 - 左侧「节点」页能看到节点列表。
 - 系统托盘（屏幕右上角或右下角）出现一个 Sufe 图标。
 
@@ -145,7 +145,7 @@ TUN 是默认的连接方式，会接管整台电脑的网络。
 
 **步骤**：
 1. 「设置」→「网络连接」→「连接模式」确认是「TUN 模式」。
-2. 回到「总览」，点连接按钮。
+2. 回到「首页」，点连接按钮。
 3. 连接成功后，在终端执行：
 
 ```bash
@@ -162,7 +162,7 @@ curl -s https://ipinfo.io/ip; echo
 
 ### B3 断开后网络恢复干净
 
-**步骤**：在「总览」点断开，然后执行：
+**步骤**：在「首页」点断开，然后执行：
 
 ```bash
 ip -brief addr show Sufe; ip rule | grep 19890; curl -s https://ipinfo.io/ip; echo
@@ -267,7 +267,7 @@ echo "国外: $(curl -s https://ipinfo.io/ip)"
 echo "国内: $(curl -s https://myip.ipip.net)"
 ```
 
-**步骤**：保持 TUN 连接，在「总览」页的「出站模式」依次点三个按钮，每切一次等 2 秒，执行一次上面的命令。
+**步骤**：保持 TUN 连接，在「首页」连接按钮下方依次点三个按钮，每切一次等 2 秒，执行一次上面的命令。
 
 **应该看到**：
 
@@ -293,7 +293,7 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 
 **步骤**：
 1. 点托盘图标，看菜单内容。
-2. 在「出站模式」子菜单里换一个模式，然后打开主窗口看「总览」页。
+2. 在「出站模式」子菜单里换一个模式，然后打开主窗口看「首页」。
 3. 在「切换节点」子菜单里选一个**和当前不同**的节点，然后打开主窗口的「节点」页，并执行 `curl -s https://ipinfo.io/ip; echo`。
 4. 在「连接方式」子菜单里切到「系统代理模式」，再切回「TUN 模式」。
 5. 点「断开」，再点「连接」。
@@ -314,7 +314,7 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 
 **步骤**：
 1. 「设置」→「订阅与更新」→「订阅自动更新」，看默认值，然后改成「每 30 分钟」。
-2. 保持连接状态，先打开一次「总览」页（让客户端记下当前的线路列表）。
+2. 保持连接状态，先打开一次「首页」（让客户端记下当前的线路列表）。
 3. 登录面板后台，对这个账号能看到的某个**测试节点**做一个改动：改名字、改地址或端口、新增一个节点、或隐藏一个节点，任选一种。只改倍率、标签、排序这类信息不算线路变化，不会出现提示。
 4. 等 30 分钟以内（这段时间可以去做别的测试）。
 5. 出现提示后点「立即重新连接」。
@@ -375,7 +375,7 @@ echo "国内: $(curl -s https://myip.ipip.net)"
 sudo apt remove sufe
 
 # AppImage：删掉文件和首次连接时安装的内核
-rm ~/Applications/Sufe_0.2.0_amd64.AppImage
+rm ~/Applications/Sufe_0.3.0_amd64.AppImage
 sudo rm -rf /usr/local/lib/sufe
 
 # 清除登录信息以外的本地数据和设置（下次打开等于全新安装）

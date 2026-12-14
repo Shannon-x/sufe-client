@@ -212,7 +212,7 @@ export async function previewInvoke(
       helper_path: null,
       work_dir: "界面预览",
     },
-    app_version: "0.2.0",
+    app_version: "0.3.0",
     core_version: "0.1.0",
     proxy_guard_enabled: true,
     outbound_mode: outbound,
